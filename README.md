@@ -19,8 +19,8 @@ already-running Chrome instead of launching Playwright's bundled browser.
 ### 2. Launch Chrome with remote debugging on
 
 This has to be a *fresh* Chrome launch (the debugging flag doesn't attach to
-an already-open Chrome). Easiest is a separate profile so it doesn't touch
-your everyday browsing session:
+an already-open Chrome). Use a separate profile so it doesn't touch your
+everyday browsing session:
 
 **Mac:**
 ```
@@ -47,6 +47,36 @@ straight to logging in (or you may already be logged in) — you only go
 through Paychex's full login flow again if the session's expired.
 
 Consider making this a saved shortcut/alias since you'll run it every week.
+
+> **Important — `--user-data-dir` must point somewhere other than Chrome's
+> default location.** Recent Chrome versions (roughly v136+) refuse to open
+> the remote-debugging port at all when launched against the *default*
+> user-data-dir — this includes launching an existing named profile (e.g.
+> `--profile-directory="Profile 5"`) without also passing a custom
+> `--user-data-dir`. Chrome opens the window completely normally and gives
+> no error; port 9222 just never starts listening. Killing every `chrome.exe`
+> process first does **not** fix this — it's a hard security restriction,
+> not a stuck-process issue. If you want to reuse an existing profile's
+> saved Paychex login instead of logging in fresh in the new profile, copy
+> that profile's folder into your custom `--user-data-dir` first, then point
+> both flags at it, e.g. on Windows:
+> ```powershell
+> Copy-Item "C:\Users\<you>\AppData\Local\Google\Chrome\User Data\Profile 5" `
+>   -Destination "$env:USERPROFILE\paychex-chrome-profile\Profile 5" -Recurse
+>
+> & "C:\Program Files\Google\Chrome\Application\chrome.exe" `
+>   --remote-debugging-port=9222 `
+>   --user-data-dir="$env:USERPROFILE\paychex-chrome-profile" `
+>   --profile-directory="Profile 5"
+> ```
+> (Fully quit Chrome before copying, so its files aren't locked. Find a
+> profile's real folder name — display names like "DEBUG" aren't it — via
+> `chrome://version` → **Profile Path** while that profile is active.)
+>
+> Verify the port actually came up before running the script: `netstat -ano
+> | findstr :9222` (Windows) should show a `LISTENING` line, and
+> `http://localhost:9222/json` (must be `http://`, not `https://`) should
+> return JSON listing open tabs.
 
 ### 3. Navigate to the right screen
 
