@@ -35,7 +35,7 @@ USAGE
     python fill_timecard.py --dump-lists     # one-time: print every Job Costing
                                               # and Labor Distribution option
                                               # Paychex has, to help you fill in
-                                              # JOB_LABOR_MAP below.
+                                              # JOB_COSTING_MAP / LABOR_DIST_MAP below.
     python fill_timecard.py --sheet ... --week 1 --dry-run   # plan only, no clicks
 
 REQUIREMENTS
@@ -58,51 +58,65 @@ from playwright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout
 CDP_URL = "http://localhost:9222"
 
 # ---------------------------------------------------------------------------
-# JOB_LABOR_MAP — the 2-code lookup table.
+# JOB_COSTING_MAP / LABOR_DIST_MAP — two independent lookup tables.
 #
-# Key:   (job_category_text, task_code_text) exactly as they appear in the
-#        "Tasks" tab of your spreadsheet, e.g. "132 CCRPC General", "02 Technical Assistance"
-# Value: (job_costing_option_text, labor_distribution_option_text) exactly as
-#        they appear as OPTIONS in Paychex's Job Costing / Labor Distribution
-#        pickers (run --dump-lists to get the full, current list of both).
+# Job Costing and Labor Distribution turn out to vary independently: a given
+# job (job_category) always uses the same Job Costing option no matter which
+# task you logged time against, and a given task (task_code) always uses the
+# same Labor Distribution option no matter which job it was done under (e.g.
+# task "02 Technical Assistance" is always Labor Distribution "ADV-02 ...",
+# whether it's billed to job "132 CCRPC General" or job "172 Statewide TA").
+# So each side is keyed on its own, not on the (job, task) pair — one entry
+# per job, one entry per task, instead of one entry per combination.
+#
+# JOB_COSTING_MAP
+#   Key:   job_category_text exactly as it appears in the "Tasks" tab of your
+#          spreadsheet, e.g. "132 CCRPC General"
+#   Value: the Job Costing option text exactly as it appears as an OPTION in
+#          Paychex's Job Costing picker (run --dump-lists for the full list)
+#
+# LABOR_DIST_MAP
+#   Key:   task_code_text exactly as it appears in the "Tasks" tab of your
+#          spreadsheet, e.g. "02 Technical Assistance"
+#   Value: the Labor Distribution option text exactly as it appears as an
+#          OPTION in Paychex's Labor Distribution picker
 #
 # Entries below marked CONFIRMED were verified live against the actual Paychex
-# dropdown for that combination. Entries marked "HIGH CONFIDENCE, VERIFY ONCE"
-# were matched by shared text/number but never actually saved and eyeballed
-# in the UI — check the first time they're used. Anything NOT in this table
-# makes the script stop and tell you exactly what to add, rather than guess.
+# dropdown. Entries marked "HIGH CONFIDENCE, VERIFY ONCE" were matched by
+# shared text/number but never actually saved and eyeballed in the UI — check
+# the first time they're used. Anything NOT in both tables makes the script
+# stop and tell you exactly what's missing, rather than guess.
 # ---------------------------------------------------------------------------
-JOB_LABOR_MAP = {
+JOB_COSTING_MAP = {
     # CONFIRMED — saved live and visually verified in Paychex on 2026-08-25
-    ("132 CCRPC General", "02 Technical Assistance"): (
-        "CCRPC - UPWP-132Q-Complete Streets TA-132Q",
-        "ADV-02 Complete Streets Tech Assistance",
-    ),
-    ("100 Admin", "08 Staff Meetings"): (
-        "LM-100L-Admin & Finance-100",
-        "ADF-08 Staff meetings and check-ins",
-    ),
-    ("100 Admin", "13 General"): (
-        "LM-100L-Admin & Finance-100",
-        "ADF-13 General Admin",
-    ),
+    "132 CCRPC General": "CCRPC - UPWP-132Q-Complete Streets TA-132Q",
+    "100 Admin": "LM-100L-Admin & Finance-100",
+
+    # HIGH CONFIDENCE, VERIFY ONCE
+    "168 BSU WalkSmart": "BSU- 168P-WalkSmart-168P",
+    "228 Advocacy": "LM-228L-Advocacy-228",
+
+    # NOT YET MAPPED — needed for Week 2 (Aug 26-Sep 1) but no confirmed match
+    # found. Run --dump-lists, search the Job Costing list for "Statewide" /
+    # "172", fill this in, then re-run.
+    # "172 Statewide TA": None,
+}
+
+LABOR_DIST_MAP = {
+    # CONFIRMED — saved live and visually verified in Paychex on 2026-08-25
+    "02 Technical Assistance": "ADV-02 Complete Streets Tech Assistance",
+    "08 Staff Meetings": "ADF-08 Staff meetings and check-ins",
+    "13 General": "ADF-13 General Admin",
 
     # HIGH CONFIDENCE, VERIFY ONCE — matched by exact/near-exact text overlap
     # with a Labor Distribution option, but not yet saved-and-eyeballed live.
-    ("168 BSU WalkSmart", "23 Pedestrian safety education"): (
-        "BSU- 168P-WalkSmart-168P",
-        "BS 23 Pedestrian safety education",   # text is a verbatim match — high confidence
-    ),
-    ("228 Advocacy", "27 NB Local Advocacy"): (
-        "LM-228L-Advocacy-228",
-        "ADV-27 Local-level advocacy or lobbying",   # matched by the "27" — check once
-    ),
+    "23 Pedestrian safety education": "BS 23 Pedestrian safety education",   # verbatim match — high confidence
+    "27 NB Local Advocacy": "ADV-27 Local-level advocacy or lobbying",       # matched by the "27" — check once
 
-    # NOT YET MAPPED — needed for Week 2 (Aug 26-Sep 1) but no confirmed match found.
-    # Run --dump-lists, search the Labor Distribution list for "Statewide" /
-    # "Ebike" / "172", fill these in, then re-run.
-    # ("172 Statewide TA", "02 Technical Assistance"): (None, None),
-    # ("172 Statewide TA", "38 Ebike Promotion"): (None, None),
+    # NOT YET MAPPED — needed for Week 2 (Aug 26-Sep 1) but no confirmed match
+    # found. Run --dump-lists, search the Labor Distribution list for "Ebike",
+    # fill this in, then re-run.
+    # "38 Ebike Promotion": None,
 }
 
 # Paychex's exact Job Costing text for plain PTO rows (Type=PTO days use
@@ -258,7 +272,8 @@ def attach_to_paychex_page(playwright) -> Page:
 
 def dump_option_lists(page: Page):
     """Open the Job Costing and Labor Distribution pickers on the first
-    editable row and print every option, to help fill in JOB_LABOR_MAP."""
+    editable row and print every option, to help fill in JOB_COSTING_MAP /
+    LABOR_DIST_MAP."""
     print("\nOpening first row's Org / Edit Details panel to enumerate pickers...")
     org_links = page.get_by_role("button").filter(has_text=re.compile(r"Unassigned|-\d{2,3}"))
     org_links.first.click()
@@ -320,6 +335,29 @@ def set_pay_type(container, type_name: str):
         option.click(timeout=3000)
     except PWTimeout:
         option.click(force=True)  # option may be flagged not-visible until "open"
+
+
+def resolve_codes(job_category: str, task_code: str, week: int, day_name: str, note: Optional[str]):
+    """Look up this entry's Job Costing (by job_category) and Labor
+    Distribution (by task_code) independently — see the JOB_COSTING_MAP /
+    LABOR_DIST_MAP comment for why these are two separate tables rather than
+    one keyed by the (job, task) pair. Raises with exactly what's missing
+    rather than guessing."""
+    job_costing_text = JOB_COSTING_MAP.get(job_category)
+    labor_dist_text = LABOR_DIST_MAP.get(task_code)
+    missing = []
+    if job_costing_text is None:
+        missing.append(f"JOB_COSTING_MAP[{job_category!r}]")
+    if labor_dist_text is None:
+        missing.append(f"LABOR_DIST_MAP[{task_code!r}]")
+    if missing:
+        raise RuntimeError(
+            f"Missing {' and '.join(missing)} (Week {week} {day_name}, "
+            f"job='{job_category}', task='{task_code}', note: '{note}'). Run "
+            f"--dump-lists, find the right option(s), add them to the map(s), "
+            f"and re-run. Nothing past this point was submitted."
+        )
+    return job_costing_text, labor_dist_text
 
 
 def fill_day(page: Page, block: DayBlock, heading_index: int):
@@ -384,16 +422,9 @@ def fill_day(page: Page, block: DayBlock, heading_index: int):
         if is_pto_row:
             continue  # Org stays "Unassigned", no Job Costing / Labor Distribution needed
 
-        key = (entry.job_category, entry.task_code)
-        mapping = JOB_LABOR_MAP.get(key)
-        if mapping is None:
-            raise RuntimeError(
-                f"No JOB_LABOR_MAP entry for {key} (Week {block.week} {block.day_name}, "
-                f"note: '{entry.note}'). Run --dump-lists, find the right Job Costing / "
-                f"Labor Distribution options, add them to JOB_LABOR_MAP, and re-run. "
-                f"Nothing past this point was submitted."
-            )
-        job_costing_text, labor_dist_text = mapping
+        job_costing_text, labor_dist_text = resolve_codes(
+            entry.job_category, entry.task_code, block.week, block.day_name, entry.note
+        )
 
         container.get_by_role("button", name="Unassigned", exact=True).last.click()
         page.wait_for_timeout(600)
@@ -428,16 +459,22 @@ def dry_run_plan(weeks: dict, which: str):
                       f"Hours={b.header_total}, Org=Unassigned, no note")
                 continue
             for e in b.entries:
-                key = (e.job_category, e.task_code)
-                mapping = JOB_LABOR_MAP.get(key)
-                if mapping is None and e.job_category is not None:
+                if e.job_category is None:
+                    continue
+                job_costing_text = JOB_COSTING_MAP.get(e.job_category)
+                labor_dist_text = LABOR_DIST_MAP.get(e.task_code)
+                if job_costing_text is None or labor_dist_text is None:
+                    missing = []
+                    if job_costing_text is None:
+                        missing.append(f"JOB_COSTING_MAP[{e.job_category!r}]")
+                    if labor_dist_text is None:
+                        missing.append(f"LABOR_DIST_MAP[{e.task_code!r}]")
                     print(f"Week {week_num} {b.day_name}: Hours={e.hours} "
-                          f"Note='{e.note}'  <<< NO MAPPING for {key} — "
-                          f"add it to JOB_LABOR_MAP before running for real")
+                          f"Note='{e.note}'  <<< NO MAPPING for {' and '.join(missing)} — "
+                          f"add before running for real")
                 else:
-                    jc, ld = mapping if mapping else (None, None)
                     print(f"Week {week_num} {b.day_name}: Type=Work Hours={e.hours} "
-                          f"JobCosting='{jc}' LaborDist='{ld}' Note='{e.note}'")
+                          f"JobCosting='{job_costing_text}' LaborDist='{labor_dist_text}' Note='{e.note}'")
     print("=== END DRY RUN ===\n")
 
 
