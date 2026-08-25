@@ -82,8 +82,25 @@ the script attaches to.
 
 ## Adding new job/task codes
 
-Your organization's Tasks tab has more code combinations than we've used so
-far — new ones will come up. When the dry run reports `NO MAPPING for (...)`:
+Job Costing and Labor Distribution vary independently, so they're two
+separate lookup tables in `fill_timecard.py`, not one keyed by the (job,
+task) pair:
+
+- **`JOB_COSTING_MAP`** — one entry per job category (e.g. `"132 CCRPC
+  General"`). A given job always uses the same Job Costing option no
+  matter which task the hours were logged against.
+- **`LABOR_DIST_MAP`** — one entry per task code (e.g. `"02 Technical
+  Assistance"`). A given task always uses the same Labor Distribution
+  option no matter which job it was billed under — so once you've mapped
+  task `02` to `ADV-02 ...`, *every* job that uses task `02` resolves
+  automatically, with nothing new to add.
+
+This means a brand-new job only needs one new line in `JOB_COSTING_MAP`,
+and a brand-new task only needs one new line in `LABOR_DIST_MAP` — you
+don't need to re-map a task for every job it's used under.
+
+When the dry run reports `NO MAPPING for ...`, it tells you exactly which
+map(s) are missing an entry:
 
 1. Run the one-time dump to see every option Paychex actually offers:
    ```
@@ -92,27 +109,36 @@ far — new ones will come up. When the dry run reports `NO MAPPING for (...)`:
    This opens the Job Costing and Labor Distribution pickers on whatever
    row is first in the current view and prints every option. (It cancels
    out without saving anything — safe to run any time.)
-2. Find the Job Costing option whose 3-digit code matches your spreadsheet's
-   job category (this part's reliable — the 3 digits are the key, same rule
-   we used by hand).
-3. Find the matching Labor Distribution option. This one's *not* keyed by a
-   clean rule — match by the description text, the way we did it manually
-   (e.g. "23 Pedestrian safety education" in the spreadsheet matched "BS 23
-   Pedestrian safety education" in Paychex almost verbatim). If nothing
-   obviously matches, don't guess — ask whoever set up your org's Paychex
-   codes.
-4. Add the pair to `JOB_LABOR_MAP` at the top of `fill_timecard.py`:
+2. If `JOB_COSTING_MAP` is missing an entry, find the Job Costing option
+   whose 3-digit code matches your spreadsheet's job category (this part's
+   reliable — the 3 digits are the key, same rule we used by hand) and add
+   it:
    ```python
-   ("172 Statewide TA", "02 Technical Assistance"): (
-       "LM-172L-Complete Streets TA outside of Chittenden County-172L",
-       "<the Labor Distribution option text you found>",
-   ),
+   JOB_COSTING_MAP = {
+       ...
+       "172 Statewide TA": "LM-172L-Complete Streets TA outside of Chittenden County-172L",
+   }
    ```
-5. Re-run the dry run to confirm the row now resolves.
+3. If `LABOR_DIST_MAP` is missing an entry, find the matching Labor
+   Distribution option. This one's *not* keyed by a clean rule — match by
+   the description text, the way we did it manually (e.g. "23 Pedestrian
+   safety education" in the spreadsheet matched "BS 23 Pedestrian safety
+   education" in Paychex almost verbatim). If nothing obviously matches,
+   don't guess — ask whoever set up your org's Paychex codes. Add it:
+   ```python
+   LABOR_DIST_MAP = {
+       ...
+       "38 Ebike Promotion": "<the Labor Distribution option text you found>",
+   }
+   ```
+4. Re-run the dry run to confirm the row now resolves.
 
-Two combos are already known to be missing as of this writing —
-`("172 Statewide TA", "02 Technical Assistance")` and `("172 Statewide TA",
-"38 Ebike Promotion")` — needed for Week 2's Tuesday/Thursday entries.
+One job and one task are already known to be missing as of this writing —
+`"172 Statewide TA"` (needs a `JOB_COSTING_MAP` entry) and `"38 Ebike
+Promotion"` (needs a `LABOR_DIST_MAP` entry) — needed for Week 2's
+Tuesday/Thursday entries. Task `"02 Technical Assistance"` is already
+mapped, so once `"172 Statewide TA"` has a Job Costing entry, that
+combination resolves on its own.
 
 ## Safety design, and its limits
 
