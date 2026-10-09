@@ -1,0 +1,82 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// A grant/funding source, e.g. "132 - CCRPC General". Matches Paychex "Job Costing".
+model Job {
+  id        String   @id @default(cuid())
+  code      String   @unique // e.g. "132"
+  title     String // e.g. "CCRPC General"
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  taskCodes  JobTaskCode[]
+  timeEntries TimeEntry[]
+}
+
+// A task code, shared across jobs. Matches Paychex "Labor Distribution".
+model TaskCode {
+  id        String   @id @default(cuid())
+  code      String   @unique // e.g. "02"
+  label     String // e.g. "Technical Assistance"
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  jobs        JobTaskCode[]
+  timeEntries TimeEntry[]
+}
+
+// Which task codes are valid under which job — loosely hierarchical,
+// editable in /settings rather than hardcoded, since the same task code
+// (e.g. "02") can be valid under several different jobs.
+model JobTaskCode {
+  jobId      String
+  taskCodeId String
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  taskCode   TaskCode @relation(fields: [taskCodeId], references: [id], onDelete: Cascade)
+
+  @@id([jobId, taskCodeId])
+}
+
+// One logged slice of time. Multiple entries can land on the same
+// job+taskCode+day — they stay as separate rows for history, and get
+// summed/combined only when a report is generated.
+model TimeEntry {
+  id         String   @id @default(cuid())
+  jobId      String
+  taskCodeId String
+  workDate   DateTime @db.Date // the day the work happened, no time-of-day
+  hours      Float
+  note       String? // free text; combined notes are truncated to 100 chars at report time
+  source     String   @default("manual") // "manual" | "suggested"
+  createdAt  DateTime @default(now())
+
+  job      Job      @relation(fields: [jobId], references: [id])
+  taskCode TaskCode @relation(fields: [taskCodeId], references: [id])
+
+  @@index([workDate])
+  @@index([jobId, taskCodeId])
+}
+
+// Browser push subscriptions (one per installed device/browser).
+model PushSubscription {
+  id        String   @id @default(cuid())
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  createdAt DateTime @default(now())
+}
+
+// Singleton row tracking the daily check-in cycle.
+model CheckInState {
+  id             String    @id @default("singleton")
+  nextPromptAt   DateTime?
+  lastPromptAt   DateTime?
+  doneForDate    DateTime? @db.Date // set when "that's all for today" was tapped
+  updatedAt      DateTime  @updatedAt
+}
