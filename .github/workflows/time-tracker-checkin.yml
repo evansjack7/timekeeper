@@ -1,0 +1,21 @@
+name: Time tracker check-in trigger
+
+# Vercel's Hobby plan only allows one cron run per day, but this app needs
+# several check-in prompts per workday — so the schedule lives here instead
+# (GitHub Actions has no such limit) and just hits the deployed API route.
+on:
+  schedule:
+    # Hourly, 13:00-22:00 UTC, weekdays — same window the old vercel.json
+    # cron used. Adjust to your actual workday in UTC if needed.
+    - cron: "0 13-22 * * 1-5"
+  workflow_dispatch: {} # lets you fire it manually from the Actions tab to test
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Hit /api/push/trigger
+        run: |
+          curl -sS -X POST "${{ secrets.APP_URL }}/api/push/trigger" \
+            -H "Authorization: Bearer ${{ secrets.CRON_SECRET }}" \
+            --fail-with-body

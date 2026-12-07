@@ -138,21 +138,42 @@ npm run dev
 
 ## Deploying (Vercel)
 
-1. `vercel.json` already defines a cron hitting `/api/push/trigger` hourly,
-   13:00&ndash;22:00 UTC weekdays (adjust to your actual workday in UTC, or
-   set `TZ` and keep in mind Vercel cron schedules are UTC regardless).
-2. Push this repo to GitHub, import it in Vercel, set all the env vars
-   above (`DATABASE_URL`, VAPID keys, Google OAuth vars, `TZ`, pay period
-   anchor) in the Vercel project settings.
-3. Set `CRON_SECRET` to a random string in Vercel env vars &mdash; Vercel
-   automatically sends it as `Authorization: Bearer <value>` to cron
-   requests, and `/api/push/trigger` checks for it.
-4. After the first deploy, run `npm run db:deploy` once (locally, pointed
+1. Push this repo to GitHub, import it in Vercel (Root Directory
+   `webapp`), set all the env vars above (`DATABASE_URL`, VAPID keys,
+   Google OAuth vars, `TZ`, pay period anchor) in the Vercel project
+   settings.
+2. Set `CRON_SECRET` to a random string in Vercel env vars &mdash;
+   `/api/push/trigger` checks for it as `Authorization: Bearer <value>`.
+3. After the first deploy, run `npm run db:deploy` once (locally, pointed
    at the production `DATABASE_URL`) to apply migrations, then
    `npm run db:seed`.
-5. Open the deployed URL on your Android phone, install it (Add to Home
+4. Open the deployed URL on your Android phone, install it (Add to Home
    screen), open it from the home screen icon, and tap "Enable" on push
    notifications.
+
+### Scheduling the check-in prompts (GitHub Actions, not Vercel Cron)
+
+Vercel's **Hobby** plan only allows cron jobs to run once a day, which
+doesn't fit "check in several times a day." Rather than needing a paid
+Vercel plan, the schedule lives in this repo's own GitHub Actions workflow
+instead (`.github/workflows/time-tracker-checkin.yml` &mdash; note: at the
+repo root, not inside `webapp/`, since GitHub only picks up workflows from
+`.github/workflows` at the top level). It just calls `/api/push/trigger`
+on a cron schedule &mdash; GitHub Actions has no run-frequency limit on
+free accounts.
+
+To enable it, in the GitHub repo &rarr; Settings &rarr; Secrets and
+variables &rarr; Actions, add two **repository secrets**:
+
+- `APP_URL` &mdash; your deployed Vercel URL, no trailing slash (e.g.
+  `https://time-webapp.vercel.app`)
+- `CRON_SECRET` &mdash; the same value you set in Vercel's env vars above
+
+The workflow defaults to hourly, 13:00&ndash;22:00 UTC, weekdays &mdash;
+edit the `cron:` line in the workflow file to match your actual workday
+(the schedule is always UTC, regardless of `TZ`). You can also trigger it
+manually from the repo's Actions tab (`workflow_dispatch`) to test before
+waiting for the next scheduled run.
 
 ## Data model notes
 
