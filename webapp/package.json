@@ -20,11 +20,11 @@
     "@prisma/client": "^6.19.3",
     "date-fns": "^4.4.0",
     "googleapis": "^185.0.0",
-    "next": "16.4.0",
+    "next": "^16.5.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "web-push": "^3.6.7",
-    "zod": "^4.6.5"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
