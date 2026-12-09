@@ -19,8 +19,10 @@ export function usePushSubscription() {
       setStatus("unsupported");
       return;
     }
-    const registration = await navigator.serviceWorker.getRegistration();
-    const existing = await registration?.pushManager.getSubscription();
+    // Register unconditionally (not just on push opt-in) — Chrome requires
+    // an active service worker registration before it will offer "Install."
+    const registration = await navigator.serviceWorker.register("/sw.js");
+    const existing = await registration.pushManager.getSubscription();
     setStatus(existing ? "subscribed" : "unsubscribed");
   }, []);
 
