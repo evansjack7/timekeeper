@@ -32,6 +32,11 @@
 
     <h2>Task codes</h2>
     <div class="panel">
+      <p class="muted" style="margin-top:0;">
+        Check <strong>Universal</strong> for a code that applies to every job automatically (e.g. staff meetings,
+        general admin) — those skip the mapping grid below entirely, which is the point: fewer rows to keep in
+        sync by hand, less room for a job to quietly end up missing a code it should have.
+      </p>
       <div id="tasks-list"></div>
       <label>New task code</label>
       <input id="new-task-code" placeholder="e.g. 40" />
@@ -42,7 +47,7 @@
 
     <h2>Job ↔ Task code mapping</h2>
     <div class="panel">
-      <p class="muted">Check which task codes are valid for each job.</p>
+      <p class="muted">Only non-universal, job-specific task codes show up here — universal ones apply everywhere already.</p>
       <div id="mapping-grid" style="overflow-x:auto;"></div>
     </div>
 
@@ -68,19 +73,43 @@
       errorEl.style.display = "block";
     }
 
+    function isUniversal(t) {
+      return t.universal === true || t.universal === "TRUE";
+    }
+
     function render() {
       document.getElementById("jobs-list").innerHTML = bootstrap.jobs
         .map((j) => `<div class="entry-row"><span>${j.code} — ${j.title}</span></div>`)
         .join("");
-      document.getElementById("tasks-list").innerHTML = bootstrap.taskCodes
-        .map((t) => `<div class="entry-row"><span>${t.code} — ${t.label}</span></div>`)
-        .join("");
 
+      document.getElementById("tasks-list").innerHTML = bootstrap.taskCodes
+        .map(
+          (t) => `<div class="entry-row">
+            <span>${t.code} — ${t.label}</span>
+            <label style="display:flex; align-items:center; gap:0.35rem; margin:0; font-size:0.8rem;">
+              <input type="checkbox" data-universal-task="${t.code}" ${isUniversal(t) ? "checked" : ""} /> Universal
+            </label>
+          </div>`
+        )
+        .join("");
+      document.querySelectorAll("[data-universal-task]").forEach((cb) => {
+        cb.addEventListener("change", async () => {
+          try {
+            await apiPost("upsertTaskCode", { code: cb.dataset.universalTask, universal: cb.checked });
+            showStatus("Saved.");
+            load();
+          } catch (err) {
+            showError(err.message);
+          }
+        });
+      });
+
+      const nonUniversalTasks = bootstrap.taskCodes.filter((t) => !isUniversal(t));
       const mappedSet = new Set(bootstrap.jobTaskCodes.map((m) => `${m.jobCode}:${m.taskCode}`));
-      let html = '<table><thead><tr><th></th>' + bootstrap.taskCodes.map((t) => `<th>${t.code}</th>`).join("") + "</tr></thead><tbody>";
+      let html = '<table><thead><tr><th></th>' + nonUniversalTasks.map((t) => `<th>${t.code}</th>`).join("") + "</tr></thead><tbody>";
       for (const job of bootstrap.jobs) {
         html += `<tr><td>${job.code}</td>`;
-        for (const task of bootstrap.taskCodes) {
+        for (const task of nonUniversalTasks) {
           const checked = mappedSet.has(`${job.code}:${task.code}`) ? "checked" : "";
           html += `<td style="text-align:center;"><input type="checkbox" data-job="${job.code}" data-task="${task.code}" ${checked} /></td>`;
         }

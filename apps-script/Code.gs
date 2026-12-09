@@ -4,9 +4,19 @@
  * Bind this script to a Google Sheet (Extensions > Apps Script) with these
  * tabs/headers (see ../docs/README or the main README for the full setup):
  *   Jobs:         code | title | active
- *   TaskCodes:    code | label | active
+ *   TaskCodes:    code | label | active | universal
  *   JobTaskCodes: jobCode | taskCode
  *   Entries:      id | workDate | jobCode | taskCode | hours | note | createdAt
+ *
+ * `universal` (TRUE/FALSE) marks a task code that applies to every job
+ * automatically (e.g. staff meetings, general admin) — it needs no
+ * JobTaskCodes row at all. Only non-universal, job-specific codes need
+ * per-job mapping, which keeps that table small and less error-prone to
+ * maintain by hand.
+ *
+ * Code columns don't need Plain Text formatting — padCode_() below
+ * normalizes a leading zero back on read even if Sheets silently stored
+ * "02" as the number 2.
  *
  * Deploy as a Web App (Execute as: Me, Who has access: Anyone) and paste the
  * resulting /exec URL into docs/api.js.
@@ -46,7 +56,19 @@ function sheet_(name) {
   return sh;
 }
 
-function readTable_(name) {
+// Google Sheets silently stores a typed-in "02" as the number 2 unless the
+// cell is formatted as Plain Text — easy to not notice. Normalizing every
+// code field on read (rather than relying on Sheet formatting) means a
+// leading zero never gets lost regardless of how the cell is stored.
+function padCode_(v, width) {
+  var s = String(v).trim();
+  if (width) while (s.length < width) s = "0" + s;
+  return s;
+}
+
+// codeFields: optional { headerName: width } — any matching column is run
+// through padCode_ (width 0/undefined just stringifies, no padding).
+function readTable_(name, codeFields) {
   var sh = sheet_(name);
   var values = sh.getDataRange().getValues();
   if (values.length === 0) return [];
@@ -56,7 +78,14 @@ function readTable_(name) {
     var row = values[i];
     if (row.join("") === "") continue;
     var obj = {};
-    for (var c = 0; c < headers.length; c++) obj[headers[c]] = row[c];
+    for (var c = 0; c < headers.length; c++) {
+      var header = headers[c];
+      var val = row[c];
+      if (codeFields && Object.prototype.hasOwnProperty.call(codeFields, header)) {
+        val = padCode_(val, codeFields[header]);
+      }
+      obj[header] = val;
+    }
     rows.push(obj);
   }
   return rows;
@@ -139,9 +168,9 @@ function csv_(rows) {
 // ===== Jobs / task codes / mapping =====
 
 function bootstrap_() {
-  var jobs = readTable_("Jobs").filter(function (j) { return j.active !== false && j.active !== "FALSE"; });
-  var taskCodes = readTable_("TaskCodes").filter(function (t) { return t.active !== false && t.active !== "FALSE"; });
-  var jobTaskCodes = readTable_("JobTaskCodes");
+  var jobs = readTable_("Jobs", { code: 0 }).filter(function (j) { return j.active !== false && j.active !== "FALSE"; });
+  var taskCodes = readTable_("TaskCodes", { code: 2 }).filter(function (t) { return t.active !== false && t.active !== "FALSE"; });
+  var jobTaskCodes = readTable_("JobTaskCodes", { jobCode: 0, taskCode: 2 });
   return { jobs: jobs, taskCodes: taskCodes, jobTaskCodes: jobTaskCodes };
 }
 
@@ -149,7 +178,7 @@ function upsertJob_(p) {
   var sh = sheet_("Jobs");
   var values = sh.getDataRange().getValues();
   for (var i = 1; i < values.length; i++) {
-    if (values[i][0] === p.code) {
+    if (padCode_(values[i][0]) === p.code) {
       if (p.title) sh.getRange(i + 1, 2).setValue(p.title);
       if (p.active !== undefined) sh.getRange(i + 1, 3).setValue(p.active !== "false");
       return { ok: true, created: false };
@@ -163,13 +192,14 @@ function upsertTaskCode_(p) {
   var sh = sheet_("TaskCodes");
   var values = sh.getDataRange().getValues();
   for (var i = 1; i < values.length; i++) {
-    if (values[i][0] === p.code) {
+    if (padCode_(values[i][0], 2) === p.code) {
       if (p.label) sh.getRange(i + 1, 2).setValue(p.label);
       if (p.active !== undefined) sh.getRange(i + 1, 3).setValue(p.active !== "false");
+      if (p.universal !== undefined) sh.getRange(i + 1, 4).setValue(p.universal === "true" || p.universal === true);
       return { ok: true, created: false };
     }
   }
-  sh.appendRow([p.code, p.label || "", p.active === "false" ? false : true]);
+  sh.appendRow([p.code, p.label || "", p.active === "false" ? false : true, p.universal === "true" || p.universal === true]);
   return { ok: true, created: true };
 }
 
@@ -178,7 +208,7 @@ function setMapping_(p) {
   var values = sh.getDataRange().getValues();
   var enabled = p.enabled !== "false" && p.enabled !== false;
   for (var i = 1; i < values.length; i++) {
-    if (values[i][0] === p.jobCode && values[i][1] === p.taskCode) {
+    if (padCode_(values[i][0]) === p.jobCode && padCode_(values[i][1], 2) === p.taskCode) {
       if (!enabled) sh.deleteRow(i + 1);
       return { ok: true };
     }
@@ -195,7 +225,7 @@ function logEntry_(p) {
   if (!p.jobCode || !p.taskCode || !hours || hours <= 0) {
     throw new Error("jobCode, taskCode, and a positive hours value are required");
   }
-  var note = (p.note || "").toString().slice(0, 300);
+  var note = (p.note || "").toString().slice(0, NOTE_LIMIT);
   var id = Utilities.getUuid();
   appendRow_(
     "Entries",
@@ -219,7 +249,7 @@ function deleteEntry_(id) {
 
 function today_() {
   var today = todayStr_();
-  var entries = readTable_("Entries").filter(function (e) { return toDateStr_(e.workDate) === today; });
+  var entries = readTable_("Entries", { jobCode: 0, taskCode: 2 }).filter(function (e) { return toDateStr_(e.workDate) === today; });
   var total = 0;
   entries.forEach(function (e) { total += Number(e.hours) || 0; });
   var state = getCheckInState_();
@@ -252,12 +282,12 @@ function combineNotes_(notes) {
 }
 
 function buildReport_(startStr, endStr) {
-  var entries = readTable_("Entries").filter(function (e) {
+  var entries = readTable_("Entries", { jobCode: 0, taskCode: 2 }).filter(function (e) {
     var d = toDateStr_(e.workDate);
     return d >= startStr && d <= endStr;
   });
-  var jobs = indexByCode_(readTable_("Jobs"), "code");
-  var taskCodes = indexByCode_(readTable_("TaskCodes"), "code");
+  var jobs = indexByCode_(readTable_("Jobs", { code: 0 }), "code");
+  var taskCodes = indexByCode_(readTable_("TaskCodes", { code: 2 }), "code");
   var groups = {};
   entries.forEach(function (e) {
     var key = e.jobCode + ":" + e.taskCode;
@@ -287,12 +317,12 @@ function buildReport_(startStr, endStr) {
 // each with its total hours and a compact per-job/task-code line list
 // (grouped same as buildReport_, but scoped to that one day).
 function periodBreakdown_(startStr, endStr) {
-  var entries = readTable_("Entries").filter(function (e) {
+  var entries = readTable_("Entries", { jobCode: 0, taskCode: 2 }).filter(function (e) {
     var d = toDateStr_(e.workDate);
     return d >= startStr && d <= endStr;
   });
-  var jobs = indexByCode_(readTable_("Jobs"), "code");
-  var taskCodes = indexByCode_(readTable_("TaskCodes"), "code");
+  var jobs = indexByCode_(readTable_("Jobs", { code: 0 }), "code");
+  var taskCodes = indexByCode_(readTable_("TaskCodes", { code: 2 }), "code");
 
   var byDate = {};
   entries.forEach(function (e) {
