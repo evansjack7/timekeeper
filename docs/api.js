@@ -1,7 +1,7 @@
 // Fill this in after deploying the Apps Script Web App:
 // Apps Script project > Deploy > New deployment > Web app
 // (Execute as: Me, Who has access: Anyone) > copy the /exec URL here.
-const APPS_SCRIPT_URL = "PASTE_YOUR_APPS_SCRIPT_WEB_APP_URL_HERE";
+const APPS_SCRIPT_URL = "https://script.google.com/macros/s/AKfycbybc1w1XJn6aMNykmgXYy5QY_D-dPi8qDVP9slqNk7y5FxVJRczq9XWRDhllC9rLFaY/exec";
 
 async function apiGet(params) {
   const url = new URL(APPS_SCRIPT_URL);
