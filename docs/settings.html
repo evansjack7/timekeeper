@@ -32,22 +32,19 @@
 
     <h2>Task codes</h2>
     <div class="panel">
-      <p class="muted" style="margin-top:0;">
-        Check <strong>Universal</strong> for a code that applies to every job automatically (e.g. staff meetings,
-        general admin) — those skip the mapping grid below entirely, which is the point: fewer rows to keep in
-        sync by hand, less room for a job to quietly end up missing a code it should have.
-      </p>
       <div id="tasks-list"></div>
       <label>New task code</label>
-      <input id="new-task-code" placeholder="e.g. 40" />
+      <input id="new-task-code" placeholder="e.g. 07" />
       <label>Label</label>
       <input id="new-task-label" placeholder="e.g. New Task Description" />
+      <label>Description (optional)</label>
+      <input id="new-task-description" placeholder="Longer detail, shown in Settings only" />
       <button class="primary" id="add-task-btn" style="margin-top:0.75rem;">Add task code</button>
     </div>
 
-    <h2>Job ↔ Task code mapping</h2>
+    <h2>Job ↔ Task code matrix</h2>
     <div class="panel">
-      <p class="muted">Only non-universal, job-specific task codes show up here — universal ones apply everywhere already.</p>
+      <p class="muted">Check which task codes apply to which jobs. This is the same matrix that lives in the Sheet's TaskCodes tab — edit it here or there, they're the same data.</p>
       <div id="mapping-grid" style="overflow-x:auto;"></div>
     </div>
 
@@ -73,10 +70,6 @@
       errorEl.style.display = "block";
     }
 
-    function isUniversal(t) {
-      return t.universal === true || t.universal === "TRUE";
-    }
-
     function render() {
       document.getElementById("jobs-list").innerHTML = bootstrap.jobs
         .map((j) => `<div class="entry-row"><span>${j.code} — ${j.title}</span></div>`)
@@ -84,32 +77,20 @@
 
       document.getElementById("tasks-list").innerHTML = bootstrap.taskCodes
         .map(
-          (t) => `<div class="entry-row">
+          (t) => `<div class="entry-row" style="flex-direction:column; align-items:flex-start;">
             <span>${t.code} — ${t.label}</span>
-            <label style="display:flex; align-items:center; gap:0.35rem; margin:0; font-size:0.8rem;">
-              <input type="checkbox" data-universal-task="${t.code}" ${isUniversal(t) ? "checked" : ""} /> Universal
-            </label>
+            ${t.description ? `<span class="pill">${t.description}</span>` : ""}
           </div>`
         )
         .join("");
-      document.querySelectorAll("[data-universal-task]").forEach((cb) => {
-        cb.addEventListener("change", async () => {
-          try {
-            await apiPost("upsertTaskCode", { code: cb.dataset.universalTask, universal: cb.checked });
-            showStatus("Saved.");
-            load();
-          } catch (err) {
-            showError(err.message);
-          }
-        });
-      });
 
-      const nonUniversalTasks = bootstrap.taskCodes.filter((t) => !isUniversal(t));
+      // Rows = task codes, columns = jobs — same orientation as the
+      // TaskCodes sheet's matrix, so it reads the same in both places.
       const mappedSet = new Set(bootstrap.jobTaskCodes.map((m) => `${m.jobCode}:${m.taskCode}`));
-      let html = '<table><thead><tr><th></th>' + nonUniversalTasks.map((t) => `<th>${t.code}</th>`).join("") + "</tr></thead><tbody>";
-      for (const job of bootstrap.jobs) {
-        html += `<tr><td>${job.code}</td>`;
-        for (const task of nonUniversalTasks) {
+      let html = '<table><thead><tr><th></th>' + bootstrap.jobs.map((j) => `<th>${j.code}</th>`).join("") + "</tr></thead><tbody>";
+      for (const task of bootstrap.taskCodes) {
+        html += `<tr><td>${task.code} — ${task.label}</td>`;
+        for (const job of bootstrap.jobs) {
           const checked = mappedSet.has(`${job.code}:${task.code}`) ? "checked" : "";
           html += `<td style="text-align:center;"><input type="checkbox" data-job="${job.code}" data-task="${task.code}" ${checked} /></td>`;
         }
@@ -157,11 +138,13 @@
     document.getElementById("add-task-btn").addEventListener("click", async () => {
       const code = document.getElementById("new-task-code").value.trim();
       const label = document.getElementById("new-task-label").value.trim();
+      const description = document.getElementById("new-task-description").value.trim();
       if (!code || !label) return showError("Enter both a code and a label.");
       try {
-        await apiPost("upsertTaskCode", { code, label });
+        await apiPost("upsertTaskCode", { code, label, description });
         document.getElementById("new-task-code").value = "";
         document.getElementById("new-task-label").value = "";
+        document.getElementById("new-task-description").value = "";
         showStatus("Task code added.");
         load();
       } catch (err) {

@@ -14,7 +14,9 @@ Google and GitHub — with no separate hosting/database signups.
 ## 1. Create the Google Sheet
 
 1. Create a new blank Google Sheet. Name it whatever you like (e.g. "Time Tracker Data").
-2. Create four tabs, named exactly: `Jobs`, `TaskCodes`, `JobTaskCodes`, `Entries`.
+2. Create three tabs, named exactly: `Jobs`, `TaskCodes`, `Entries`. (`TaskCodes`
+   is a job×task matrix, not a plain list — see `apps-script/seed-data.md`
+   for its exact shape before you paste anything in.)
 3. Paste the seed data from `apps-script/seed-data.md` into each tab (select
    cell A1 on each tab, then paste — Sheets will spread it into columns/rows
    automatically). This gives you the real job/task codes already in use

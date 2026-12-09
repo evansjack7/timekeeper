@@ -15,43 +15,47 @@ code	title	active
 172	Statewide TA	TRUE
 ```
 
-## TaskCodes tab
+## TaskCodes tab — a matrix, not a plain list
 
-`universal` = TRUE means this code applies to every job automatically and
-doesn't need a JobTaskCodes row at all. Based on which codes were already
-used across every job in the original mapping, that's 08 and 13:
+Columns A-C are fixed (code | label | description). From column D on, one
+column per job, headed by that job's code as the first word of the header
+(the rest is just a readable label — only the leading code is actually
+read). A cell is TRUE where that code applies to that job's column.
 
-```
-code	label	active	universal
-02	Technical Assistance	TRUE	FALSE
-08	Staff Meetings	TRUE	TRUE
-13	General	TRUE	TRUE
-23	Pedestrian safety education	TRUE	FALSE
-27	NB Local Advocacy	TRUE	FALSE
-38	Ebike Promotion	TRUE	FALSE
-34	Coordinating Learning Network	TRUE	FALSE
-```
+This replaces the old separate TaskCodes + JobTaskCodes tabs entirely —
+**delete the JobTaskCodes tab**, it's no longer read. There's no `active`
+flag either: to retire a code, blank out all its job columns or delete the
+row.
 
-**Note:** `38` (Ebike Promotion) was seeded originally but never actually
-mapped to any job in the old JobTaskCodes list below — worth deciding which
-job(s) it should belong to, or whether it's stale and should be marked
-`active FALSE`.
-
-## JobTaskCodes tab
-
-Only non-universal, job-specific codes need a row here now — 08 and 13
-apply everywhere already via the `universal` flag above, so they're left
-out of this table entirely (shorter list, less to keep in sync by hand):
+Based on the original mapping (where 08/13 were used by every job), a
+starting point in this shape:
 
 ```
-jobCode	taskCode
-132	02
-132	34
-168	02
-168	23
-228	27
-172	02
+code	label	description		132 CCRPC General	100 Admin	168 BSU WalkSmart	228 Advocacy	172 Statewide TA
+02	Technical Assistance			TRUE		TRUE		TRUE
+08	Staff Meetings			TRUE	TRUE	TRUE	TRUE	TRUE
+13	General			TRUE	TRUE	TRUE	TRUE	TRUE
+23	Pedestrian safety education				TRUE
+27	NB Local Advocacy					TRUE
+34	Coordinating Learning Network	TRUE
+38	Ebike Promotion
 ```
+
+**This is a starting point to edit, not final data** — you were already
+drafting your own version of this (with richer labels/descriptions, plus a
+new `133 CCRPC Policy & Tools` column not in the original job list). Treat
+the table above as "same data, matrix-shaped" and build on top of it, not
+as something to paste verbatim over your draft.
+
+**Two open questions from the original data, carried over rather than
+guessed at:**
+- `38` (Ebike Promotion) was never actually mapped to any job in the
+  original data — worth deciding which job(s) it belongs to, or dropping it.
+- Is `133 CCRPC Policy & Tools` a new job alongside the existing `132`, or
+  does it replace/split out of `132 CCRPC General`? If it's a real new job,
+  add it to the **Jobs tab** too (code/title/active) — the matrix's column
+  headers are just for human readability here, the Jobs tab is still what
+  the app uses to know which jobs exist at all.
 
 ## Entries tab
 

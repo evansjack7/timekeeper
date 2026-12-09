@@ -2,17 +2,28 @@
  * Time Tracker — Apps Script backend.
  *
  * Bind this script to a Google Sheet (Extensions > Apps Script) with these
- * tabs/headers (see ../docs/README or the main README for the full setup):
- *   Jobs:         code | title | active
- *   TaskCodes:    code | label | active | universal
- *   JobTaskCodes: jobCode | taskCode
- *   Entries:      id | workDate | jobCode | taskCode | hours | note | createdAt
+ * tabs (see ../docs/README or the main README for the full setup):
  *
- * `universal` (TRUE/FALSE) marks a task code that applies to every job
- * automatically (e.g. staff meetings, general admin) — it needs no
- * JobTaskCodes row at all. Only non-universal, job-specific codes need
- * per-job mapping, which keeps that table small and less error-prone to
- * maintain by hand.
+ *   Jobs:    code | title | active
+ *   Entries: id | workDate | jobCode | taskCode | hours | note | createdAt
+ *
+ *   TaskCodes: a job x task-code MATRIX, not a plain list — this is the
+ *   relationship table, replacing what used to be a separate TaskCodes +
+ *   JobTaskCodes pair. Columns A-C are fixed (code | label | description),
+ *   then one column per job, headed by that job's code as the first word
+ *   (anything after it is just a human-readable label, e.g. "132 CCRPC
+ *   Gen" — only the leading "132" is actually read). A cell is TRUE where
+ *   that task code applies to that job's column, blank/empty otherwise.
+ *   Example:
+ *
+ *     code  label                   description        132 CCRPC Gen  133 CCRPC Policy
+ *     02    Technical Assistance    General TA, ...     TRUE           TRUE
+ *     04    Support Committees, ... (optional)           TRUE
+ *
+ *   To retire a code: clear every job column for its row (or delete the
+ *   row entirely). There's no separate active flag for task codes — the
+ *   matrix itself is the only source of truth, which is the point: one
+ *   place to look, nothing to fall out of sync.
  *
  * Code columns don't need Plain Text formatting — padCode_() below
  * normalizes a leading zero back on read even if Sheets silently stored
@@ -167,11 +178,45 @@ function csv_(rows) {
 
 // ===== Jobs / task codes / mapping =====
 
+// Parses the TaskCodes matrix sheet (see header comment for its shape) into
+// { taskCodes: [{code,label,description}], jobTaskCodes: [{jobCode,taskCode}] }
+// — the same shapes the rest of this file (and the frontend) already expect,
+// so only this one function needs to know the sheet is a matrix rather than
+// a plain list.
+function readTaskMatrix_() {
+  var sh = sheet_("TaskCodes");
+  var values = sh.getDataRange().getValues();
+  if (values.length === 0) return { taskCodes: [], jobTaskCodes: [] };
+
+  var headers = values[0];
+  var jobCols = []; // [{ index, jobCode }], columns D onward (index >= 3)
+  for (var c = 3; c < headers.length; c++) {
+    var header = String(headers[c] || "").trim();
+    if (!header) continue;
+    jobCols.push({ index: c, jobCode: padCode_(header.split(/\s+/)[0]) });
+  }
+
+  var taskCodes = [];
+  var jobTaskCodes = [];
+  for (var r = 1; r < values.length; r++) {
+    var row = values[r];
+    if (row.join("") === "") continue;
+    var code = padCode_(row[0], 2);
+    taskCodes.push({ code: code, label: row[1] || "", description: row[2] || "" });
+    jobCols.forEach(function (jc) {
+      var cell = row[jc.index];
+      if (cell === true || String(cell).trim().toUpperCase() === "TRUE") {
+        jobTaskCodes.push({ jobCode: jc.jobCode, taskCode: code });
+      }
+    });
+  }
+  return { taskCodes: taskCodes, jobTaskCodes: jobTaskCodes, jobCols: jobCols };
+}
+
 function bootstrap_() {
   var jobs = readTable_("Jobs", { code: 0 }).filter(function (j) { return j.active !== false && j.active !== "FALSE"; });
-  var taskCodes = readTable_("TaskCodes", { code: 2 }).filter(function (t) { return t.active !== false && t.active !== "FALSE"; });
-  var jobTaskCodes = readTable_("JobTaskCodes", { jobCode: 0, taskCode: 2 });
-  return { jobs: jobs, taskCodes: taskCodes, jobTaskCodes: jobTaskCodes };
+  var matrix = readTaskMatrix_();
+  return { jobs: jobs, taskCodes: matrix.taskCodes, jobTaskCodes: matrix.jobTaskCodes };
 }
 
 function upsertJob_(p) {
@@ -194,27 +239,44 @@ function upsertTaskCode_(p) {
   for (var i = 1; i < values.length; i++) {
     if (padCode_(values[i][0], 2) === p.code) {
       if (p.label) sh.getRange(i + 1, 2).setValue(p.label);
-      if (p.active !== undefined) sh.getRange(i + 1, 3).setValue(p.active !== "false");
-      if (p.universal !== undefined) sh.getRange(i + 1, 4).setValue(p.universal === "true" || p.universal === true);
+      if (p.description !== undefined) sh.getRange(i + 1, 3).setValue(p.description);
       return { ok: true, created: false };
     }
   }
-  sh.appendRow([p.code, p.label || "", p.active === "false" ? false : true, p.universal === "true" || p.universal === true]);
+  sh.appendRow([p.code, p.label || "", p.description || ""]);
   return { ok: true, created: true };
 }
 
+// Flips the TRUE/blank cell at the intersection of a task code's row and a
+// job's column in the TaskCodes matrix. Adds a new column (headed with the
+// job's code + title, from the Jobs tab) if that job doesn't have one yet.
 function setMapping_(p) {
-  var sh = sheet_("JobTaskCodes");
+  var sh = sheet_("TaskCodes");
   var values = sh.getDataRange().getValues();
+  var headers = values[0];
+
+  var colIndex = -1;
+  for (var c = 3; c < headers.length; c++) {
+    var header = String(headers[c] || "").trim();
+    if (header && padCode_(header.split(/\s+/)[0]) === p.jobCode) {
+      colIndex = c;
+      break;
+    }
+  }
+  if (colIndex === -1) {
+    var job = readTable_("Jobs", { code: 0 }).filter(function (j) { return j.code === p.jobCode; })[0];
+    colIndex = headers.length;
+    sh.getRange(1, colIndex + 1).setValue(p.jobCode + (job ? " " + job.title : ""));
+  }
+
   var enabled = p.enabled !== "false" && p.enabled !== false;
-  for (var i = 1; i < values.length; i++) {
-    if (padCode_(values[i][0]) === p.jobCode && padCode_(values[i][1], 2) === p.taskCode) {
-      if (!enabled) sh.deleteRow(i + 1);
+  for (var r = 1; r < values.length; r++) {
+    if (padCode_(values[r][0], 2) === p.taskCode) {
+      sh.getRange(r + 1, colIndex + 1).setValue(enabled ? true : "");
       return { ok: true };
     }
   }
-  if (enabled) sh.appendRow([p.jobCode, p.taskCode]);
-  return { ok: true };
+  return { ok: false, error: "Unknown task code: " + p.taskCode };
 }
 
 // ===== Entries =====
@@ -287,7 +349,7 @@ function buildReport_(startStr, endStr) {
     return d >= startStr && d <= endStr;
   });
   var jobs = indexByCode_(readTable_("Jobs", { code: 0 }), "code");
-  var taskCodes = indexByCode_(readTable_("TaskCodes", { code: 2 }), "code");
+  var taskCodes = indexByCode_(readTaskMatrix_().taskCodes, "code");
   var groups = {};
   entries.forEach(function (e) {
     var key = e.jobCode + ":" + e.taskCode;
@@ -322,7 +384,7 @@ function periodBreakdown_(startStr, endStr) {
     return d >= startStr && d <= endStr;
   });
   var jobs = indexByCode_(readTable_("Jobs", { code: 0 }), "code");
-  var taskCodes = indexByCode_(readTable_("TaskCodes", { code: 2 }), "code");
+  var taskCodes = indexByCode_(readTaskMatrix_().taskCodes, "code");
 
   var byDate = {};
   entries.forEach(function (e) {

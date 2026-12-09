@@ -93,16 +93,10 @@
         .join("");
     }
 
-    function isUniversal(t) {
-      return t.universal === true || t.universal === "TRUE";
-    }
-
-    // A task code is available for a job if it's flagged universal (applies
-    // everywhere, no mapping needed) or explicitly mapped to that job.
     function populateTaskOptions() {
       const jobCode = codeFromInput(jobInput.value);
       const mapped = new Set(bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode));
-      const options = bootstrap.taskCodes.filter((t) => isUniversal(t) || mapped.has(t.code));
+      const options = bootstrap.taskCodes.filter((t) => mapped.has(t.code));
       document.getElementById("task-options").innerHTML = options
         .map((t) => `<option value="${t.code} — ${t.label}"></option>`)
         .join("");
@@ -123,7 +117,7 @@
       try {
         bootstrap = await apiGet({ action: "bootstrap" });
         populateJobOptions();
-        populateTaskOptions(); // job is blank, so this shows universal-only codes
+        populateTaskOptions(); // job is blank, so this list is empty until one's picked
         const paramDate = new URLSearchParams(location.search).get("date");
         dateInput.value = paramDate || new Date().toISOString().slice(0, 10);
         await loadLoggedForDate();
