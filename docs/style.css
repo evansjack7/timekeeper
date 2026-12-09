@@ -1,12 +1,19 @@
+/* Colors lifted from the Local Motion Obsidian theme's dark-mode palette
+   (sage #cedc8f, sky #dcebf2, navy #1b3e7e, signal #e94922) — same mapping
+   the theme uses: navy deepens into surfaces, sky is body text, sage is
+   headings/brand, signal is the one accent color for actions and "this is
+   the thing you're on right now" (the today card, primary buttons). */
 :root {
   color-scheme: dark;
-  --bg: #0b1220;
-  --panel: #0f1829;
-  --border: rgba(255, 255, 255, 0.1);
-  --text: #e7ecf3;
-  --muted: #9aa7bd;
-  --accent: #4f6bed;
-  --accent-hover: #3d58d8;
+  --bg: #0a1526;
+  --panel: #0f1d33;
+  --input-bg: #14243d;
+  --border: #21365a;
+  --text: #dcebf2;
+  --muted: #9db6c8;
+  --heading: #cedc8f;
+  --accent: #e94922;
+  --accent-hover: #f25c37;
   --danger: #e5484d;
 }
 
@@ -40,7 +47,8 @@ nav a.brand {
 }
 
 nav a.active {
-  color: var(--text);
+  color: var(--heading);
+  font-weight: 600;
 }
 
 main {
@@ -56,6 +64,14 @@ main.wide {
 h1 {
   font-size: 1.5rem;
   margin: 0 0 1rem;
+  color: var(--heading);
+}
+
+h2 {
+  font-size: 1.1rem;
+  color: var(--heading);
+  border-bottom: 2px solid var(--heading);
+  padding-bottom: 0.2em;
 }
 
 .row {
@@ -109,7 +125,7 @@ label {
 
 input, select, textarea {
   width: 100%;
-  background: var(--panel);
+  background: var(--input-bg);
   border: 1px solid var(--border);
   color: var(--text);
   padding: 0.55rem 0.6rem;
@@ -117,7 +133,14 @@ input, select, textarea {
   font-size: 1rem;
 }
 
+input:focus, select:focus, textarea:focus {
+  outline: none;
+  border-color: var(--heading);
+}
+
 textarea { resize: vertical; min-height: 4rem; }
+
+input[type="checkbox"] { accent-color: var(--accent); width: auto; }
 
 table {
   width: 100%;
