@@ -11,6 +11,13 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+// Chrome requires a registered fetch handler for a PWA to be "installable."
+// This one is a pure passthrough — no caching — to keep the app's
+// always-live-data behavior intact.
+self.addEventListener("fetch", (event) => {
+  event.respondWith(fetch(event.request));
+});
+
 self.addEventListener("push", (event) => {
   let data = { title: "Time check-in", body: "What have you been up to?", url: "/log" };
   if (event.data) {
