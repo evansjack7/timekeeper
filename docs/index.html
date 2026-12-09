@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Timekeeper</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#0a1526" />
+  <meta name="theme-color" content="#122540" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -19,20 +19,25 @@
   <main class="wide">
     <div class="row">
       <h1>This pay period</h1>
-      <span id="period-range" class="muted"></span>
+      <div class="period-meta">
+        <span id="period-range" class="muted"></span>
+        <strong id="period-total"></strong>
+      </div>
     </div>
 
-    <div id="strip" class="day-strip"></div>
+    <div id="strip" class="pay-period"></div>
 
-    <div class="panel" style="margin-top:1.25rem;">
-      <p class="muted" style="margin:0 0 0.5rem;">Check-in reminders arrive in Google Chat on a schedule. Push the next one back or call it done for today:</p>
-      <div class="grid-buttons">
-        <button data-hours="1">+1h</button>
-        <button data-hours="2">+2h</button>
-        <button data-hours="3">+3h</button>
-        <button data-hours="4">+4h</button>
+    <div class="panel check-in-mini">
+      <div class="row">
+        <span class="muted">Push back check-in:</span>
+        <div class="mini-buttons">
+          <button data-hours="1">+1h</button>
+          <button data-hours="2">+2h</button>
+          <button data-hours="3">+3h</button>
+          <button data-hours="4">+4h</button>
+          <button id="done-btn">Done for today</button>
+        </div>
       </div>
-      <button id="done-btn" style="margin-top:0.5rem; width:100%;">That's all for today</button>
     </div>
     <p id="status" class="toast" style="display:none;"></p>
     <p id="error" class="error" style="display:none;"></p>
@@ -62,33 +67,62 @@
       return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
     }
 
+    function formatRange(startStr, endStr) {
+      const s = new Date(startStr + "T00:00:00");
+      const e = new Date(endStr + "T00:00:00");
+      const opts = { month: "short", day: "numeric" };
+      return `${s.toLocaleDateString(undefined, opts)} – ${e.toLocaleDateString(undefined, opts)}, ${e.getFullYear()}`;
+    }
+
+    function roundHours(n) { return Math.round(n * 100) / 100; }
+
+    function dayCardHtml(day) {
+      const isToday = day.date === todayStr;
+      const lines = day.lines.length
+        ? day.lines.map((l) => `<div class="day-line"><span>${l.jobCode} - ${l.taskCode}</span><span>${l.hours}h</span></div>`).join("")
+        : '<p class="muted" style="margin:0.25rem 0;">Nothing logged</p>';
+      return `<div class="day-card${isToday ? " today" : ""}" data-date="${day.date}">
+        <div class="day-head">
+          <span>${dayLabel(day.date)}</span>
+          <strong>${day.totalHours}h</strong>
+        </div>
+        <div class="day-lines">${lines}</div>
+        <a class="btn primary day-enter" href="./log.html?date=${day.date}">Enter time</a>
+      </div>`;
+    }
+
+    // Lays the period out as two Sunday–Saturday week rows (it's always a
+    // 14-day period starting on a Sunday) so each week's shape matches a
+    // real calendar week, with its own subtotal.
+    function weekBlockHtml(weekDays) {
+      const weekTotal = roundHours(weekDays.reduce((sum, d) => sum + d.totalHours, 0));
+      const cards = weekDays.map(dayCardHtml).join("");
+      return `<div class="week-block">
+        <div class="week-header">
+          <span>${formatRange(weekDays[0].date, weekDays[weekDays.length - 1].date)}</span>
+          <strong>${weekTotal}h</strong>
+        </div>
+        <div class="week-grid">${cards}</div>
+      </div>`;
+    }
+
     async function load() {
       try {
         const { start, end } = await apiGet({ action: "period", type: "pay", delta: 0 });
-        rangeEl.textContent = `${start} to ${end}`;
+        rangeEl.textContent = formatRange(start, end);
         const { days } = await apiGet({ action: "periodDays", start, end });
 
-        stripEl.innerHTML = days
-          .map((day) => {
-            const isToday = day.date === todayStr;
-            const lines = day.lines.length
-              ? day.lines
-                  .map((l) => `<div class="day-line"><span>${l.jobCode}/${l.taskCode}</span><span>${l.hours}h</span></div>`)
-                  .join("")
-              : '<p class="muted" style="margin:0.25rem 0;">Nothing logged</p>';
-            return `<div class="day-card${isToday ? " today" : ""}" data-date="${day.date}">
-              <div class="day-head">
-                <span>${dayLabel(day.date)}</span>
-                <strong>${day.totalHours}h</strong>
-              </div>
-              <div class="day-lines">${lines}</div>
-              <a class="btn primary day-enter" href="./log.html?date=${day.date}">Enter time</a>
-            </div>`;
-          })
-          .join("");
+        document.getElementById("period-total").textContent = `${roundHours(days.reduce((sum, d) => sum + d.totalHours, 0))}h total`;
+
+        const week1 = days.slice(0, 7);
+        const week2 = days.slice(7, 14);
+        stripEl.innerHTML = [week1, week2].filter((w) => w.length).map(weekBlockHtml).join("");
 
         const todayCard = stripEl.querySelector(".day-card.today");
-        if (todayCard) todayCard.scrollIntoView({ inline: "center", block: "nearest" });
+        if (todayCard) {
+          const grid = todayCard.closest(".week-grid");
+          if (grid && grid.scrollWidth > grid.clientWidth) todayCard.scrollIntoView({ inline: "center", block: "nearest" });
+        }
       } catch (err) {
         showError(`Couldn't load this pay period: ${err.message}`);
       }

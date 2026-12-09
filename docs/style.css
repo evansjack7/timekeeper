@@ -1,20 +1,21 @@
 /* Colors lifted from the Local Motion Obsidian theme's dark-mode palette
-   (sage #cedc8f, sky #dcebf2, navy #1b3e7e, signal #e94922) — same mapping
-   the theme uses: navy deepens into surfaces, sky is body text, sage is
-   headings/brand, signal is the one accent color for actions and "this is
-   the thing you're on right now" (the today card, primary buttons). */
+   (sage #cedc8f, sky #dcebf2, navy #1b3e7e, signal #e94922), lightened a
+   notch from the first pass — same mapping the theme uses: navy deepens
+   into surfaces, sky is body text, sage is headings/brand, signal is the
+   one accent color for actions and "this is the thing you're on right
+   now" (the today card, primary buttons). */
 :root {
   color-scheme: dark;
-  --bg: #0a1526;
-  --panel: #0f1d33;
-  --input-bg: #14243d;
-  --border: #21365a;
-  --text: #dcebf2;
-  --muted: #9db6c8;
-  --heading: #cedc8f;
-  --accent: #e94922;
-  --accent-hover: #f25c37;
-  --danger: #e5484d;
+  --bg: #122540;
+  --panel: #17304f;
+  --input-bg: #1d3a5e;
+  --border: #2f5078;
+  --text: #e8f1f6;
+  --muted: #aec6d8;
+  --heading: #d8e6a4;
+  --accent: #ea5a35;
+  --accent-hover: #f56b45;
+  --danger: #ff7b7f;
 }
 
 * { box-sizing: border-box; }
@@ -58,7 +59,7 @@ main {
 }
 
 main.wide {
-  max-width: 960px;
+  max-width: 1040px;
 }
 
 h1 {
@@ -79,10 +80,12 @@ h2 {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+  flex-wrap: wrap;
 }
 
 .panel {
   border: 1px solid var(--border);
+  background: var(--panel);
   border-radius: 0.6rem;
   padding: 0.9rem;
   margin-bottom: 1rem;
@@ -91,7 +94,7 @@ h2 {
 .muted { color: var(--muted); }
 
 button, .btn {
-  background: transparent;
+  background: var(--panel);
   border: 1px solid var(--border);
   color: var(--text);
   padding: 0.55rem 0.9rem;
@@ -100,14 +103,21 @@ button, .btn {
   cursor: pointer;
 }
 
+button:hover, .btn:hover { border-color: var(--heading); }
+
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: white;
 }
-button.primary:hover { background: var(--accent-hover); }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 
 button.danger { color: var(--danger); border-color: var(--danger); }
+
+button.icon-btn {
+  padding: 0.4rem 0.65rem;
+  line-height: 1;
+}
 
 .grid-buttons {
   display: grid;
@@ -136,11 +146,36 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus {
   outline: none;
   border-color: var(--heading);
+  box-shadow: 0 0 0 2px rgba(216, 230, 164, 0.25);
 }
 
 textarea { resize: vertical; min-height: 4rem; }
 
 input[type="checkbox"] { accent-color: var(--accent); width: auto; }
+
+/* Native date picker: round it like the rest of the form and tint the
+   calendar glyph toward the sage heading color instead of the default
+   flat white, so it reads as part of the theme rather than a browser
+   default dropped on top of it. */
+input[type="date"] {
+  cursor: pointer;
+}
+input[type="date"]::-webkit-calendar-picker-indicator {
+  filter: invert(0.9) sepia(1) saturate(4) hue-rotate(40deg) brightness(1.1);
+  cursor: pointer;
+}
+
+/* Dropdown <select> fields: flat browser chrome replaced with a custom
+   chevron so it matches the text inputs instead of looking like a
+   separate control. */
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'><path d='M1 1l6 6 6-6' fill='none' stroke='%23aec6d8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  padding-right: 2.2rem;
+}
 
 table {
   width: 100%;
@@ -152,6 +187,14 @@ th, td {
   text-align: left;
   padding: 0.5rem 0.4rem;
   border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+tr.total-row td {
+  font-weight: 700;
+  color: var(--heading);
+  border-top: 2px solid var(--heading);
+  border-bottom: none;
 }
 
 .entry-grid {
@@ -164,24 +207,76 @@ th, td {
   .entry-grid { grid-template-columns: 1fr; }
 }
 
-.day-strip {
+/* ===== Date nav (Log page) ===== */
+
+.date-nav {
   display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.date-field {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.1;
+}
+
+.date-field input { width: auto; text-align: center; }
+.date-field span { font-size: 0.75rem; margin-top: 0.15rem; }
+
+/* ===== Pay period: two Sun–Sat week rows ===== */
+
+.period-meta {
+  display: flex;
+  align-items: baseline;
   gap: 0.75rem;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  padding: 0.25rem 0.1rem 1rem;
-  margin: 0 -0.1rem;
+}
+
+.pay-period {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.week-block { margin-bottom: 0.25rem; }
+
+.week-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-bottom: 0.4rem;
+}
+
+.week-header strong { color: var(--heading); }
+
+.week-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 0.5rem;
+}
+
+@media (max-width: 860px) {
+  .week-grid {
+    display: flex;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+    gap: 0.6rem;
+    padding-bottom: 0.4rem;
+  }
+  .week-grid .day-card { flex: 0 0 150px; scroll-snap-align: center; }
 }
 
 .day-card {
-  flex: 0 0 180px;
-  scroll-snap-align: center;
   border: 1px solid var(--border);
+  background: var(--panel);
   border-radius: 0.6rem;
-  padding: 0.75rem;
+  padding: 0.6rem;
   display: flex;
   flex-direction: column;
-  min-height: 11rem;
+  min-height: 9.5rem;
 }
 
 .day-card.today {
@@ -193,13 +288,13 @@ th, td {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  font-size: 0.9rem;
-  margin-bottom: 0.5rem;
+  font-size: 0.85rem;
+  margin-bottom: 0.4rem;
 }
 
 .day-lines {
   flex: 1;
-  font-size: 0.8rem;
+  font-size: 0.75rem;
   color: var(--muted);
 }
 
@@ -212,19 +307,49 @@ th, td {
 .day-enter {
   display: block;
   text-align: center;
-  margin-top: 0.6rem;
+  margin-top: 0.5rem;
   text-decoration: none;
+  font-size: 0.85rem;
+  padding: 0.4rem 0.6rem;
 }
+
+/* ===== Condensed check-in panel ===== */
+
+.check-in-mini {
+  padding: 0.6rem 0.9rem;
+}
+
+.check-in-mini .row { gap: 0.5rem 0.75rem; }
+
+.mini-buttons {
+  display: flex;
+  gap: 0.4rem;
+  flex-wrap: wrap;
+}
+
+.mini-buttons button {
+  padding: 0.35rem 0.65rem;
+  font-size: 0.8rem;
+}
+
+/* ===== Logged-for-date list (Log page) ===== */
 
 .entry-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem;
   padding: 0.5rem 0;
   border-bottom: 1px solid var(--border);
 }
 
 .entry-row:last-child { border-bottom: none; }
+
+.entry-row.day-total {
+  font-weight: 700;
+  color: var(--heading);
+  border-bottom: 2px solid var(--heading);
+}
 
 .pill {
   font-size: 0.75rem;
@@ -238,7 +363,7 @@ th, td {
 }
 
 .toast {
-  color: #7ee2a8;
+  color: #8fe8b4;
   font-size: 0.9rem;
   margin-top: 0.5rem;
 }

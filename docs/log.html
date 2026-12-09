@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Log time — Timekeeper</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#0a1526" />
+  <meta name="theme-color" content="#122540" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -19,11 +19,18 @@
   <main>
     <div class="row">
       <h1>Log time</h1>
-      <input id="date" type="date" style="width:auto;" />
+      <div class="date-nav">
+        <button id="prev-day-btn" class="icon-btn" type="button" aria-label="Previous day">&larr;</button>
+        <div class="date-field">
+          <input id="date" type="date" />
+          <span id="date-weekday" class="muted"></span>
+        </div>
+        <button id="next-day-btn" class="icon-btn" type="button" aria-label="Next day">&rarr;</button>
+      </div>
     </div>
     <p class="muted" style="margin-top:-0.5rem;">
-      Type to search job/task — <kbd>Enter</kbd> moves to the next field, and saves from the last one.
-      Job and task stay filled after saving so you can log another chunk quickly.
+      Type to search job/task — <kbd>Tab</kbd> or <kbd>Enter</kbd> completes the match and moves to the next field.
+      Job and task clear after saving, ready for the next entry.
     </p>
 
     <div class="entry-grid">
@@ -81,36 +88,84 @@
       errorEl.style.display = "block";
     }
 
-    // Datalist options are "CODE — label"; this pulls the code back out of
-    // whatever the user typed or picked.
+    // Every datalist option starts with the code as its own whitespace-
+    // delimited token (e.g. "132 — CCRPC Gen" or "02 - General TA, plan
+    // reviews…"), so the code can always be pulled back out as the first
+    // token — regardless of what separator or punctuation follows, which
+    // matters now that task options show a free-text description that may
+    // itself contain hyphens.
     function codeFromInput(value) {
-      return value.split("—")[0].trim();
+      return value.trim().split(/\s+/)[0] || "";
     }
 
+    function formatJob(j) { return `${j.code} — ${j.title}`; }
+    function formatTask(t) { return `${t.code} - ${t.description || t.label}`; }
+
     function populateJobOptions() {
-      document.getElementById("job-options").innerHTML = bootstrap.jobs
-        .map((j) => `<option value="${j.code} — ${j.title}"></option>`)
-        .join("");
+      document.getElementById("job-options").innerHTML = bootstrap.jobs.map((j) => `<option value="${formatJob(j)}"></option>`).join("");
+    }
+
+    function currentTaskOptions() {
+      const jobCode = codeFromInput(jobInput.value);
+      const mapped = new Set(bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode));
+      return bootstrap.taskCodes.filter((t) => mapped.has(t.code));
     }
 
     function populateTaskOptions() {
-      const jobCode = codeFromInput(jobInput.value);
-      const mapped = new Set(bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode));
-      const options = bootstrap.taskCodes.filter((t) => mapped.has(t.code));
-      document.getElementById("task-options").innerHTML = options
-        .map((t) => `<option value="${t.code} — ${t.label}"></option>`)
-        .join("");
+      document.getElementById("task-options").innerHTML = currentTaskOptions().map((t) => `<option value="${formatTask(t)}"></option>`).join("");
+    }
+
+    // Picks the best match for what's typed so far, so Tab/Enter can
+    // complete it like a spreadsheet autofill: an exact code match wins,
+    // then a single code-prefix match, then a single text-contains match.
+    function bestMatch(list, typed, codeOf, textOf) {
+      const t = typed.trim().toLowerCase();
+      if (!t) return null;
+      const exact = list.find((x) => codeOf(x).toLowerCase() === t);
+      if (exact) return exact;
+      const byCode = list.filter((x) => codeOf(x).toLowerCase().startsWith(t));
+      if (byCode.length === 1) return byCode[0];
+      const byText = list.filter((x) => textOf(x).toLowerCase().includes(t));
+      if (byText.length === 1) return byText[0];
+      return byCode[0] || byText[0] || null;
     }
 
     async function loadLoggedForDate() {
       try {
         const { rows } = await apiGet({ action: "report", start: dateInput.value, end: dateInput.value });
-        loggedListEl.innerHTML = rows.length
-          ? rows.map((r) => `<div class="entry-row"><span>${r.jobCode}/${r.taskCode} — ${r.combinedHours}h</span><span class="pill">${r.combinedNotes}</span></div>`).join("")
-          : '<p class="muted" style="margin:0;">Nothing logged yet.</p>';
+        if (!rows.length) {
+          loggedListEl.innerHTML = '<p class="muted" style="margin:0;">Nothing logged yet.</p>';
+          return;
+        }
+        const total = Math.round(rows.reduce((sum, r) => sum + r.combinedHours, 0) * 100) / 100;
+        const rowsHtml = rows
+          .map(
+            (r) => `<div class="entry-row">
+              <span>
+                <strong>${r.jobCode} - ${r.taskCode}</strong> — ${r.jobTitle} / ${r.taskDescription || r.taskLabel}
+                <span class="pill" style="display:block;">${r.combinedNotes}</span>
+              </span>
+              <span>${r.combinedHours}h</span>
+            </div>`
+          )
+          .join("");
+        loggedListEl.innerHTML = `<div class="entry-row day-total"><span>Total for day</span><span>${total}h</span></div>${rowsHtml}`;
       } catch (err) {
         showError(`Couldn't load today's entries: ${err.message}`);
       }
+    }
+
+    function updateWeekday() {
+      const d = new Date(dateInput.value + "T00:00:00");
+      document.getElementById("date-weekday").textContent = d.toLocaleDateString(undefined, { weekday: "long" });
+    }
+
+    function shiftDate(deltaDays) {
+      const d = new Date(dateInput.value + "T00:00:00");
+      d.setDate(d.getDate() + deltaDays);
+      dateInput.value = d.toISOString().slice(0, 10);
+      updateWeekday();
+      loadLoggedForDate();
     }
 
     async function init() {
@@ -120,6 +175,7 @@
         populateTaskOptions(); // job is blank, so this list is empty until one's picked
         const paramDate = new URLSearchParams(location.search).get("date");
         dateInput.value = paramDate || new Date().toISOString().slice(0, 10);
+        updateWeekday();
         await loadLoggedForDate();
       } catch (err) {
         showError(`Couldn't load jobs/task codes: ${err.message}`);
@@ -127,7 +183,9 @@
     }
 
     jobInput.addEventListener("change", populateTaskOptions);
-    dateInput.addEventListener("change", loadLoggedForDate);
+    dateInput.addEventListener("change", () => { updateWeekday(); loadLoggedForDate(); });
+    document.getElementById("prev-day-btn").addEventListener("click", () => shiftDate(-1));
+    document.getElementById("next-day-btn").addEventListener("click", () => shiftDate(1));
     noteInput.addEventListener("input", () => {
       document.getElementById("note-count").textContent = `${noteInput.value.length}/100`;
     });
@@ -144,10 +202,13 @@
       try {
         await apiPost("logEntry", { jobCode, taskCode, hours, note: noteInput.value, workDate: dateInput.value });
         showStatus("Saved.");
+        jobInput.value = "";
+        taskInput.value = "";
         hoursInput.value = "";
         noteInput.value = "";
         document.getElementById("note-count").textContent = "0/100";
-        hoursInput.focus();
+        populateTaskOptions();
+        jobInput.focus();
         loadLoggedForDate();
       } catch (err) {
         showError(err.message);
@@ -155,10 +216,21 @@
     }
 
     jobInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); taskInput.focus(); taskInput.select(); }
+      if (e.key !== "Enter" && e.key !== "Tab") return;
+      e.preventDefault();
+      const match = bestMatch(bootstrap.jobs, jobInput.value, (j) => j.code, (j) => j.title);
+      if (match) jobInput.value = formatJob(match);
+      populateTaskOptions();
+      taskInput.focus();
+      taskInput.select();
     });
     taskInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") { e.preventDefault(); hoursInput.focus(); hoursInput.select(); }
+      if (e.key !== "Enter" && e.key !== "Tab") return;
+      e.preventDefault();
+      const match = bestMatch(currentTaskOptions(), taskInput.value, (t) => t.code, (t) => `${t.label} ${t.description}`);
+      if (match) taskInput.value = formatTask(match);
+      hoursInput.focus();
+      hoursInput.select();
     });
     hoursInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); noteInput.focus(); }

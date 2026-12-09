@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Report — Timekeeper</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#0a1526" />
+  <meta name="theme-color" content="#122540" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
@@ -63,10 +63,17 @@
       errorEl.style.display = "block";
     }
 
+    function formatRange(startStr, endStr) {
+      const s = new Date(startStr + "T00:00:00");
+      const e = new Date(endStr + "T00:00:00");
+      const opts = { month: "short", day: "numeric" };
+      return `${s.toLocaleDateString(undefined, opts)} – ${e.toLocaleDateString(undefined, opts)}, ${e.getFullYear()}`;
+    }
+
     async function load() {
       try {
         const { start, end } = await apiGet({ action: "period", type: typeSel.value, delta });
-        rangeLabel.textContent = `${start} to ${end}`;
+        rangeLabel.textContent = formatRange(start, end);
 
         const url = new URL(APPS_SCRIPT_URL);
         url.searchParams.set("action", "report");
@@ -81,17 +88,19 @@
           emptyEl.style.display = "block";
         } else {
           emptyEl.style.display = "none";
-          rowsEl.innerHTML = rows
+          const total = Math.round(rows.reduce((sum, r) => sum + r.combinedHours, 0) * 100) / 100;
+          const rowsHtml = rows
             .map(
               (r) => `<tr>
                 <td>${r.jobTitle}</td>
                 <td>${r.jobCode}</td>
-                <td>${r.taskCode} — ${r.taskLabel}</td>
+                <td>${r.taskCode} — ${r.taskLabel}<div class="pill">${r.taskDescription || ""}</div></td>
                 <td>${r.combinedHours}</td>
                 <td>${r.combinedNotes}</td>
               </tr>`
             )
             .join("");
+          rowsEl.innerHTML = `${rowsHtml}<tr class="total-row"><td colspan="3">Total</td><td>${total}</td><td></td></tr>`;
         }
       } catch (err) {
         showError(`Couldn't load report: ${err.message}`);

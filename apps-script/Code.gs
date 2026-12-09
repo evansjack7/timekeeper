@@ -360,12 +360,13 @@ function buildReport_(startStr, endStr) {
   var rows = Object.keys(groups).map(function (key) {
     var g = groups[key];
     var job = jobs[g.jobCode] || { title: g.jobCode };
-    var task = taskCodes[g.taskCode] || { label: g.taskCode };
+    var task = taskCodes[g.taskCode] || { label: g.taskCode, description: "" };
     return {
       jobCode: g.jobCode,
       jobTitle: job.title,
       taskCode: g.taskCode,
       taskLabel: task.label,
+      taskDescription: task.description || "",
       combinedHours: Math.round(g.hours * 100) / 100,
       combinedNotes: combineNotes_(g.notes),
     };
@@ -405,12 +406,13 @@ function periodBreakdown_(startStr, endStr) {
     var lines = Object.keys(groups).map(function (key) {
       var g = groups[key];
       var job = jobs[g.jobCode] || { title: g.jobCode };
-      var task = taskCodes[g.taskCode] || { label: g.taskCode };
+      var task = taskCodes[g.taskCode] || { label: g.taskCode, description: "" };
       return {
         jobCode: g.jobCode,
         jobTitle: job.title,
         taskCode: g.taskCode,
         taskLabel: task.label,
+        taskDescription: task.description || "",
         hours: Math.round(g.hours * 100) / 100,
         note: combineNotes_(g.notes),
       };
