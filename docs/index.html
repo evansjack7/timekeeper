@@ -3,40 +3,37 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Time Tracker</title>
+  <title>Timekeeper</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#0b1220" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <nav>
-    <a class="brand" href="./index.html">Time Tracker</a>
+    <a class="brand" href="./index.html">Timekeeper</a>
     <a class="active" href="./index.html">Today</a>
     <a href="./log.html">Log</a>
     <a href="./report.html">Report</a>
     <a href="./settings.html">Settings</a>
   </nav>
-  <main>
+  <main class="wide">
     <div class="row">
-      <h1>Today</h1>
-      <a class="btn primary" href="./log.html">Log time</a>
+      <h1>This pay period</h1>
+      <span id="period-range" class="muted"></span>
     </div>
 
-    <div class="panel">
-      <span class="muted">Check-in reminders arrive in Google Chat on a schedule. Use the buttons below any time you want to push the next one back, or call it done for today.</span>
-    </div>
+    <div id="strip" class="day-strip"></div>
 
-    <p id="summary" class="muted">Loading…</p>
-    <div id="entries"></div>
-
-    <p class="muted" style="margin-top:1.5rem;">Not ready to log right now?</p>
-    <div class="grid-buttons">
-      <button data-hours="1">Check back in 1h</button>
-      <button data-hours="2">Check back in 2h</button>
-      <button data-hours="3">Check back in 3h</button>
-      <button data-hours="4">Check back in 4h</button>
+    <div class="panel" style="margin-top:1.25rem;">
+      <p class="muted" style="margin:0 0 0.5rem;">Check-in reminders arrive in Google Chat on a schedule. Push the next one back or call it done for today:</p>
+      <div class="grid-buttons">
+        <button data-hours="1">+1h</button>
+        <button data-hours="2">+2h</button>
+        <button data-hours="3">+3h</button>
+        <button data-hours="4">+4h</button>
+      </div>
+      <button id="done-btn" style="margin-top:0.5rem; width:100%;">That's all for today</button>
     </div>
-    <button id="done-btn" style="margin-top:0.5rem; width:100%;">That's all for today</button>
     <p id="status" class="toast" style="display:none;"></p>
     <p id="error" class="error" style="display:none;"></p>
   </main>
@@ -45,10 +42,11 @@
   <script>
     registerServiceWorker();
 
-    const summaryEl = document.getElementById("summary");
-    const entriesEl = document.getElementById("entries");
+    const stripEl = document.getElementById("strip");
+    const rangeEl = document.getElementById("period-range");
     const statusEl = document.getElementById("status");
     const errorEl = document.getElementById("error");
+    const todayStr = new Date().toISOString().slice(0, 10);
 
     function showStatus(msg) {
       statusEl.textContent = msg;
@@ -59,25 +57,40 @@
       errorEl.textContent = msg;
       errorEl.style.display = "block";
     }
+    function dayLabel(dateStr) {
+      const d = new Date(dateStr + "T00:00:00");
+      return d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
+    }
 
     async function load() {
       try {
-        const data = await apiGet({ action: "today" });
-        summaryEl.textContent = `${data.totalHours.toFixed(2)}h logged today`;
-        if (data.entries.length === 0) {
-          entriesEl.innerHTML = '<p class="muted">Nothing logged yet today.</p>';
-        } else {
-          entriesEl.innerHTML = data.entries
-            .map(
-              (e) => `<div class="entry-row">
-                <span>${e.jobCode} / ${e.taskCode} — ${e.hours}h</span>
-                <span class="pill">${e.note ? e.note : ""}</span>
-              </div>`
-            )
-            .join("");
-        }
+        const { start, end } = await apiGet({ action: "period", type: "pay", delta: 0 });
+        rangeEl.textContent = `${start} to ${end}`;
+        const { days } = await apiGet({ action: "periodDays", start, end });
+
+        stripEl.innerHTML = days
+          .map((day) => {
+            const isToday = day.date === todayStr;
+            const lines = day.lines.length
+              ? day.lines
+                  .map((l) => `<div class="day-line"><span>${l.jobCode}/${l.taskCode}</span><span>${l.hours}h</span></div>`)
+                  .join("")
+              : '<p class="muted" style="margin:0.25rem 0;">Nothing logged</p>';
+            return `<div class="day-card${isToday ? " today" : ""}" data-date="${day.date}">
+              <div class="day-head">
+                <span>${dayLabel(day.date)}</span>
+                <strong>${day.totalHours}h</strong>
+              </div>
+              <div class="day-lines">${lines}</div>
+              <a class="btn primary day-enter" href="./log.html?date=${day.date}">Enter time</a>
+            </div>`;
+          })
+          .join("");
+
+        const todayCard = stripEl.querySelector(".day-card.today");
+        if (todayCard) todayCard.scrollIntoView({ inline: "center", block: "nearest" });
       } catch (err) {
-        showError(`Couldn't load today's data: ${err.message}`);
+        showError(`Couldn't load this pay period: ${err.message}`);
       }
     }
 

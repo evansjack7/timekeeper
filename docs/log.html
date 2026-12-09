@@ -3,51 +3,70 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Log time — Time Tracker</title>
+  <title>Log time — Timekeeper</title>
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#0b1220" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <nav>
-    <a class="brand" href="./index.html">Time Tracker</a>
+    <a class="brand" href="./index.html">Timekeeper</a>
     <a href="./index.html">Today</a>
     <a class="active" href="./log.html">Log</a>
     <a href="./report.html">Report</a>
     <a href="./settings.html">Settings</a>
   </nav>
   <main>
-    <h1>Log time</h1>
+    <div class="row">
+      <h1>Log time</h1>
+      <input id="date" type="date" style="width:auto;" />
+    </div>
+    <p class="muted" style="margin-top:-0.5rem;">
+      Type to search job/task — <kbd>Enter</kbd> moves to the next field, and saves from the last one.
+      Job and task stay filled after saving so you can log another chunk quickly.
+    </p>
 
-    <label for="job">Job / Grant</label>
-    <select id="job"></select>
+    <div class="entry-grid">
+      <div>
+        <label for="job">Job / Grant</label>
+        <input id="job" list="job-options" autocomplete="off" placeholder="Type code or name…" />
+        <datalist id="job-options"></datalist>
+      </div>
+      <div>
+        <label for="task">Task code</label>
+        <input id="task" list="task-options" autocomplete="off" placeholder="Type code or label…" />
+        <datalist id="task-options"></datalist>
+      </div>
+      <div>
+        <label for="hours">Hours</label>
+        <input id="hours" type="number" step="0.25" min="0.25" placeholder="e.g. 1.5" />
+      </div>
+      <div>
+        <label for="note">Note (≤100 chars)</label>
+        <input id="note" maxlength="300" placeholder="What did you work on?" />
+      </div>
+    </div>
 
-    <label for="task">Task code</label>
-    <select id="task"></select>
-
-    <label for="hours">Hours</label>
-    <input id="hours" type="number" step="0.25" min="0.25" placeholder="e.g. 1.5" />
-
-    <label for="date">Date</label>
-    <input id="date" type="date" />
-
-    <label for="note">Note (≤100 chars, combined with any other notes on this job+task today)</label>
-    <textarea id="note" maxlength="300" placeholder="What did you work on?"></textarea>
-
-    <button class="primary" id="submit-btn" style="margin-top:1rem; width:100%;">Save entry</button>
+    <button class="primary" id="submit-btn" style="margin-top:1rem; width:100%;">Save entry (Enter)</button>
     <p id="status" class="toast" style="display:none;"></p>
     <p id="error" class="error" style="display:none;"></p>
+
+    <h2 style="margin-top:1.5rem;">Logged for this date</h2>
+    <div id="logged-list" class="panel"></div>
   </main>
 
   <script src="./api.js"></script>
   <script>
     registerServiceWorker();
 
-    const jobSel = document.getElementById("job");
-    const taskSel = document.getElementById("task");
     const dateInput = document.getElementById("date");
+    const jobInput = document.getElementById("job");
+    const taskInput = document.getElementById("task");
+    const hoursInput = document.getElementById("hours");
+    const noteInput = document.getElementById("note");
     const statusEl = document.getElementById("status");
     const errorEl = document.getElementById("error");
+    const loggedListEl = document.getElementById("logged-list");
 
     let bootstrap = { jobs: [], taskCodes: [], jobTaskCodes: [] };
 
@@ -61,51 +80,97 @@
       errorEl.style.display = "block";
     }
 
-    function populateTasksFor(jobCode) {
-      const allowed = new Set(
-        bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode)
-      );
-      const options = bootstrap.taskCodes.filter((t) => allowed.has(t.code));
-      taskSel.innerHTML = options.map((t) => `<option value="${t.code}">${t.code} — ${t.label}</option>`).join("");
+    // Datalist options are "CODE — label"; this pulls the code back out of
+    // whatever the user typed or picked.
+    function codeFromInput(value) {
+      return value.split("—")[0].trim();
     }
 
-    async function load() {
+    function populateJobOptions() {
+      document.getElementById("job-options").innerHTML = bootstrap.jobs
+        .map((j) => `<option value="${j.code} — ${j.title}"></option>`)
+        .join("");
+    }
+
+    function populateTaskOptions() {
+      const jobCode = codeFromInput(jobInput.value);
+      const allowed = new Set(bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode));
+      const options = bootstrap.taskCodes.filter((t) => allowed.has(t.code));
+      document.getElementById("task-options").innerHTML = options
+        .map((t) => `<option value="${t.code} — ${t.label}"></option>`)
+        .join("");
+    }
+
+    async function loadLoggedForDate() {
+      try {
+        const { rows } = await apiGet({ action: "report", start: dateInput.value, end: dateInput.value });
+        loggedListEl.innerHTML = rows.length
+          ? rows.map((r) => `<div class="entry-row"><span>${r.jobCode}/${r.taskCode} — ${r.combinedHours}h</span><span class="pill">${r.combinedNotes}</span></div>`).join("")
+          : '<p class="muted" style="margin:0;">Nothing logged yet.</p>';
+      } catch (err) {
+        showError(`Couldn't load today's entries: ${err.message}`);
+      }
+    }
+
+    async function init() {
       try {
         bootstrap = await apiGet({ action: "bootstrap" });
-        jobSel.innerHTML = bootstrap.jobs.map((j) => `<option value="${j.code}">${j.code} — ${j.title}</option>`).join("");
-        if (bootstrap.jobs.length) populateTasksFor(bootstrap.jobs[0].code);
-        dateInput.value = new Date().toISOString().slice(0, 10);
+        populateJobOptions();
+        const paramDate = new URLSearchParams(location.search).get("date");
+        dateInput.value = paramDate || new Date().toISOString().slice(0, 10);
+        if (bootstrap.jobs.length) {
+          jobInput.value = `${bootstrap.jobs[0].code} — ${bootstrap.jobs[0].title}`;
+          populateTaskOptions();
+          if (bootstrap.taskCodes.length) {
+            const firstAllowed = bootstrap.taskCodes.find((t) =>
+              bootstrap.jobTaskCodes.some((m) => m.jobCode === bootstrap.jobs[0].code && m.taskCode === t.code)
+            );
+            if (firstAllowed) taskInput.value = `${firstAllowed.code} — ${firstAllowed.label}`;
+          }
+        }
+        await loadLoggedForDate();
       } catch (err) {
         showError(`Couldn't load jobs/task codes: ${err.message}`);
       }
     }
 
-    jobSel.addEventListener("change", () => populateTasksFor(jobSel.value));
+    jobInput.addEventListener("change", populateTaskOptions);
+    dateInput.addEventListener("change", loadLoggedForDate);
 
-    document.getElementById("submit-btn").addEventListener("click", async () => {
-      const hours = document.getElementById("hours").value;
-      const note = document.getElementById("note").value;
-      if (!hours || Number(hours) <= 0) {
-        showError("Enter hours greater than 0.");
-        return;
-      }
+    async function save() {
+      const jobCode = codeFromInput(jobInput.value);
+      const taskCode = codeFromInput(taskInput.value);
+      const hours = hoursInput.value;
+      if (!bootstrap.jobs.some((j) => j.code === jobCode)) return showError(`"${jobInput.value}" isn't a known job.`);
+      if (!bootstrap.taskCodes.some((t) => t.code === taskCode)) return showError(`"${taskInput.value}" isn't a known task code.`);
+      if (!hours || Number(hours) <= 0) return showError("Enter hours greater than 0.");
       try {
-        await apiPost("logEntry", {
-          jobCode: jobSel.value,
-          taskCode: taskSel.value,
-          hours,
-          note,
-          workDate: dateInput.value,
-        });
+        await apiPost("logEntry", { jobCode, taskCode, hours, note: noteInput.value, workDate: dateInput.value });
         showStatus("Saved.");
-        document.getElementById("hours").value = "";
-        document.getElementById("note").value = "";
+        hoursInput.value = "";
+        noteInput.value = "";
+        hoursInput.focus();
+        loadLoggedForDate();
       } catch (err) {
         showError(err.message);
       }
-    });
+    }
 
-    load();
+    jobInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); taskInput.focus(); taskInput.select(); }
+    });
+    taskInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); hoursInput.focus(); hoursInput.select(); }
+    });
+    hoursInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); noteInput.focus(); }
+    });
+    noteInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); save(); }
+    });
+    document.getElementById("submit-btn").addEventListener("click", save);
+
+    init();
   </script>
 </body>
 </html>

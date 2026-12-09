@@ -98,6 +98,9 @@ function doGet(e) {
     if (action === "period") {
       return json_(computePeriod_(e.parameter.type, e.parameter.date, Number(e.parameter.delta || 0)));
     }
+    if (action === "periodDays") {
+      return json_({ days: periodBreakdown_(e.parameter.start, e.parameter.end) });
+    }
     return json_({ error: "Unknown action: " + action });
   } catch (err) {
     return json_({ error: String(err) });
@@ -279,6 +282,55 @@ function buildReport_(startStr, endStr) {
   return rows;
 }
 
+// Per-day breakdown for [start,end] (inclusive, YYYY-MM-DD), for the
+// home-screen calendar strip — every day in range, including empty ones,
+// each with its total hours and a compact per-job/task-code line list
+// (grouped same as buildReport_, but scoped to that one day).
+function periodBreakdown_(startStr, endStr) {
+  var entries = readTable_("Entries").filter(function (e) {
+    var d = toDateStr_(e.workDate);
+    return d >= startStr && d <= endStr;
+  });
+  var jobs = indexByCode_(readTable_("Jobs"), "code");
+  var taskCodes = indexByCode_(readTable_("TaskCodes"), "code");
+
+  var byDate = {};
+  entries.forEach(function (e) {
+    var d = toDateStr_(e.workDate);
+    if (!byDate[d]) byDate[d] = {};
+    var key = e.jobCode + ":" + e.taskCode;
+    if (!byDate[d][key]) byDate[d][key] = { jobCode: e.jobCode, taskCode: e.taskCode, hours: 0, notes: [] };
+    byDate[d][key].hours += Number(e.hours) || 0;
+    if (e.note) byDate[d][key].notes.push(String(e.note));
+  });
+
+  var days = [];
+  var cursor = new Date(startStr + "T00:00:00");
+  var end = new Date(endStr + "T00:00:00");
+  while (cursor.getTime() <= end.getTime()) {
+    var dateStr = toDateStr_(cursor);
+    var groups = byDate[dateStr] || {};
+    var lines = Object.keys(groups).map(function (key) {
+      var g = groups[key];
+      var job = jobs[g.jobCode] || { title: g.jobCode };
+      var task = taskCodes[g.taskCode] || { label: g.taskCode };
+      return {
+        jobCode: g.jobCode,
+        jobTitle: job.title,
+        taskCode: g.taskCode,
+        taskLabel: task.label,
+        hours: Math.round(g.hours * 100) / 100,
+        note: combineNotes_(g.notes),
+      };
+    });
+    lines.sort(function (a, b) { return (a.jobCode + a.taskCode).localeCompare(b.jobCode + b.taskCode); });
+    var total = lines.reduce(function (sum, l) { return sum + l.hours; }, 0);
+    days.push({ date: dateStr, totalHours: Math.round(total * 100) / 100, lines: lines });
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
+}
+
 // ===== Pay period / week range math =====
 
 var MS_PER_DAY = 24 * 60 * 60 * 1000;
@@ -291,9 +343,12 @@ function startOfWeekSunday_(date) {
 }
 
 function payPeriodAnchor_() {
+  // Default anchors to 2026-11-29 (a Sunday) — the start of the pay period
+  // that was current as of Dec 9, 2026 (confirmed ending Sat Dec 12, 2026).
+  // Override with script properties if your actual Paychex boundary drifts.
   var y = Number(getProp_("PAY_PERIOD_ANCHOR_YEAR", "2026"));
-  var m = Number(getProp_("PAY_PERIOD_ANCHOR_MONTH", "1")) - 1;
-  var d = Number(getProp_("PAY_PERIOD_ANCHOR_DAY", "4")); // default: a Sunday
+  var m = Number(getProp_("PAY_PERIOD_ANCHOR_MONTH", "11")) - 1;
+  var d = Number(getProp_("PAY_PERIOD_ANCHOR_DAY", "29"));
   return new Date(y, m, d);
 }
 

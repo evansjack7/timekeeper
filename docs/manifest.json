@@ -1,6 +1,6 @@
 {
-  "name": "Time Tracker",
-  "short_name": "TimeTracker",
+  "name": "Timekeeper",
+  "short_name": "Timekeeper",
   "description": "Daily grant/task time logging with check-in prompts",
   "start_url": "./index.html",
   "scope": "./",
