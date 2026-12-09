@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Log time — Time Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0b1220" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <nav>
+    <a class="brand" href="./index.html">Time Tracker</a>
+    <a href="./index.html">Today</a>
+    <a class="active" href="./log.html">Log</a>
+    <a href="./report.html">Report</a>
+    <a href="./settings.html">Settings</a>
+  </nav>
+  <main>
+    <h1>Log time</h1>
+
+    <label for="job">Job / Grant</label>
+    <select id="job"></select>
+
+    <label for="task">Task code</label>
+    <select id="task"></select>
+
+    <label for="hours">Hours</label>
+    <input id="hours" type="number" step="0.25" min="0.25" placeholder="e.g. 1.5" />
+
+    <label for="date">Date</label>
+    <input id="date" type="date" />
+
+    <label for="note">Note (≤100 chars, combined with any other notes on this job+task today)</label>
+    <textarea id="note" maxlength="300" placeholder="What did you work on?"></textarea>
+
+    <button class="primary" id="submit-btn" style="margin-top:1rem; width:100%;">Save entry</button>
+    <p id="status" class="toast" style="display:none;"></p>
+    <p id="error" class="error" style="display:none;"></p>
+  </main>
+
+  <script src="./api.js"></script>
+  <script>
+    registerServiceWorker();
+
+    const jobSel = document.getElementById("job");
+    const taskSel = document.getElementById("task");
+    const dateInput = document.getElementById("date");
+    const statusEl = document.getElementById("status");
+    const errorEl = document.getElementById("error");
+
+    let bootstrap = { jobs: [], taskCodes: [], jobTaskCodes: [] };
+
+    function showStatus(msg) {
+      statusEl.textContent = msg;
+      statusEl.style.display = "block";
+      errorEl.style.display = "none";
+    }
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = "block";
+    }
+
+    function populateTasksFor(jobCode) {
+      const allowed = new Set(
+        bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode)
+      );
+      const options = bootstrap.taskCodes.filter((t) => allowed.has(t.code));
+      taskSel.innerHTML = options.map((t) => `<option value="${t.code}">${t.code} — ${t.label}</option>`).join("");
+    }
+
+    async function load() {
+      try {
+        bootstrap = await apiGet({ action: "bootstrap" });
+        jobSel.innerHTML = bootstrap.jobs.map((j) => `<option value="${j.code}">${j.code} — ${j.title}</option>`).join("");
+        if (bootstrap.jobs.length) populateTasksFor(bootstrap.jobs[0].code);
+        dateInput.value = new Date().toISOString().slice(0, 10);
+      } catch (err) {
+        showError(`Couldn't load jobs/task codes: ${err.message}`);
+      }
+    }
+
+    jobSel.addEventListener("change", () => populateTasksFor(jobSel.value));
+
+    document.getElementById("submit-btn").addEventListener("click", async () => {
+      const hours = document.getElementById("hours").value;
+      const note = document.getElementById("note").value;
+      if (!hours || Number(hours) <= 0) {
+        showError("Enter hours greater than 0.");
+        return;
+      }
+      try {
+        await apiPost("logEntry", {
+          jobCode: jobSel.value,
+          taskCode: taskSel.value,
+          hours,
+          note,
+          workDate: dateInput.value,
+        });
+        showStatus("Saved.");
+        document.getElementById("hours").value = "";
+        document.getElementById("note").value = "";
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>

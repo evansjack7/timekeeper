@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Time Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0b1220" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <nav>
+    <a class="brand" href="./index.html">Time Tracker</a>
+    <a class="active" href="./index.html">Today</a>
+    <a href="./log.html">Log</a>
+    <a href="./report.html">Report</a>
+    <a href="./settings.html">Settings</a>
+  </nav>
+  <main>
+    <div class="row">
+      <h1>Today</h1>
+      <a class="btn primary" href="./log.html">Log time</a>
+    </div>
+
+    <div class="panel">
+      <span class="muted">Check-in reminders arrive in Google Chat on a schedule. Use the buttons below any time you want to push the next one back, or call it done for today.</span>
+    </div>
+
+    <p id="summary" class="muted">Loading…</p>
+    <div id="entries"></div>
+
+    <p class="muted" style="margin-top:1.5rem;">Not ready to log right now?</p>
+    <div class="grid-buttons">
+      <button data-hours="1">Check back in 1h</button>
+      <button data-hours="2">Check back in 2h</button>
+      <button data-hours="3">Check back in 3h</button>
+      <button data-hours="4">Check back in 4h</button>
+    </div>
+    <button id="done-btn" style="margin-top:0.5rem; width:100%;">That's all for today</button>
+    <p id="status" class="toast" style="display:none;"></p>
+    <p id="error" class="error" style="display:none;"></p>
+  </main>
+
+  <script src="./api.js"></script>
+  <script>
+    registerServiceWorker();
+
+    const summaryEl = document.getElementById("summary");
+    const entriesEl = document.getElementById("entries");
+    const statusEl = document.getElementById("status");
+    const errorEl = document.getElementById("error");
+
+    function showStatus(msg) {
+      statusEl.textContent = msg;
+      statusEl.style.display = "block";
+      errorEl.style.display = "none";
+    }
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = "block";
+    }
+
+    async function load() {
+      try {
+        const data = await apiGet({ action: "today" });
+        summaryEl.textContent = `${data.totalHours.toFixed(2)}h logged today`;
+        if (data.entries.length === 0) {
+          entriesEl.innerHTML = '<p class="muted">Nothing logged yet today.</p>';
+        } else {
+          entriesEl.innerHTML = data.entries
+            .map(
+              (e) => `<div class="entry-row">
+                <span>${e.jobCode} / ${e.taskCode} — ${e.hours}h</span>
+                <span class="pill">${e.note ? e.note : ""}</span>
+              </div>`
+            )
+            .join("");
+        }
+      } catch (err) {
+        showError(`Couldn't load today's data: ${err.message}`);
+      }
+    }
+
+    document.querySelectorAll("[data-hours]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          await apiPost("defer", { hours: btn.dataset.hours });
+          showStatus(`Okay — check back in ${btn.dataset.hours}h.`);
+        } catch (err) {
+          showError(err.message);
+        }
+      });
+    });
+
+    document.getElementById("done-btn").addEventListener("click", async () => {
+      try {
+        await apiPost("done", {});
+        showStatus("Got it — done for today.");
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>

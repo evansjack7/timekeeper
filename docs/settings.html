@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Settings — Time Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0b1220" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <nav>
+    <a class="brand" href="./index.html">Time Tracker</a>
+    <a href="./index.html">Today</a>
+    <a href="./log.html">Log</a>
+    <a href="./report.html">Report</a>
+    <a class="active" href="./settings.html">Settings</a>
+  </nav>
+  <main>
+    <h1>Settings</h1>
+    <p class="muted">Add a new job/grant, task code, or job↔task mapping. Edits here write straight to the Sheet.</p>
+
+    <h2>Jobs</h2>
+    <div class="panel">
+      <div id="jobs-list"></div>
+      <label>New job code</label>
+      <input id="new-job-code" placeholder="e.g. 150" />
+      <label>Title</label>
+      <input id="new-job-title" placeholder="e.g. New Grant Name" />
+      <button class="primary" id="add-job-btn" style="margin-top:0.75rem;">Add job</button>
+    </div>
+
+    <h2>Task codes</h2>
+    <div class="panel">
+      <div id="tasks-list"></div>
+      <label>New task code</label>
+      <input id="new-task-code" placeholder="e.g. 40" />
+      <label>Label</label>
+      <input id="new-task-label" placeholder="e.g. New Task Description" />
+      <button class="primary" id="add-task-btn" style="margin-top:0.75rem;">Add task code</button>
+    </div>
+
+    <h2>Job ↔ Task code mapping</h2>
+    <div class="panel">
+      <p class="muted">Check which task codes are valid for each job.</p>
+      <div id="mapping-grid" style="overflow-x:auto;"></div>
+    </div>
+
+    <p id="status" class="toast" style="display:none;"></p>
+    <p id="error" class="error" style="display:none;"></p>
+  </main>
+
+  <script src="./api.js"></script>
+  <script>
+    registerServiceWorker();
+
+    const statusEl = document.getElementById("status");
+    const errorEl = document.getElementById("error");
+    let bootstrap = { jobs: [], taskCodes: [], jobTaskCodes: [] };
+
+    function showStatus(msg) {
+      statusEl.textContent = msg;
+      statusEl.style.display = "block";
+      errorEl.style.display = "none";
+    }
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = "block";
+    }
+
+    function render() {
+      document.getElementById("jobs-list").innerHTML = bootstrap.jobs
+        .map((j) => `<div class="entry-row"><span>${j.code} — ${j.title}</span></div>`)
+        .join("");
+      document.getElementById("tasks-list").innerHTML = bootstrap.taskCodes
+        .map((t) => `<div class="entry-row"><span>${t.code} — ${t.label}</span></div>`)
+        .join("");
+
+      const mappedSet = new Set(bootstrap.jobTaskCodes.map((m) => `${m.jobCode}:${m.taskCode}`));
+      let html = '<table><thead><tr><th></th>' + bootstrap.taskCodes.map((t) => `<th>${t.code}</th>`).join("") + "</tr></thead><tbody>";
+      for (const job of bootstrap.jobs) {
+        html += `<tr><td>${job.code}</td>`;
+        for (const task of bootstrap.taskCodes) {
+          const checked = mappedSet.has(`${job.code}:${task.code}`) ? "checked" : "";
+          html += `<td style="text-align:center;"><input type="checkbox" data-job="${job.code}" data-task="${task.code}" ${checked} /></td>`;
+        }
+        html += "</tr>";
+      }
+      html += "</tbody></table>";
+      document.getElementById("mapping-grid").innerHTML = html;
+
+      document.querySelectorAll("#mapping-grid input[type=checkbox]").forEach((cb) => {
+        cb.addEventListener("change", async () => {
+          try {
+            await apiPost("setMapping", { jobCode: cb.dataset.job, taskCode: cb.dataset.task, enabled: cb.checked });
+            showStatus("Saved.");
+          } catch (err) {
+            showError(err.message);
+          }
+        });
+      });
+    }
+
+    async function load() {
+      try {
+        bootstrap = await apiGet({ action: "bootstrap" });
+        render();
+      } catch (err) {
+        showError(`Couldn't load settings: ${err.message}`);
+      }
+    }
+
+    document.getElementById("add-job-btn").addEventListener("click", async () => {
+      const code = document.getElementById("new-job-code").value.trim();
+      const title = document.getElementById("new-job-title").value.trim();
+      if (!code || !title) return showError("Enter both a code and a title.");
+      try {
+        await apiPost("upsertJob", { code, title });
+        document.getElementById("new-job-code").value = "";
+        document.getElementById("new-job-title").value = "";
+        showStatus("Job added.");
+        load();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    document.getElementById("add-task-btn").addEventListener("click", async () => {
+      const code = document.getElementById("new-task-code").value.trim();
+      const label = document.getElementById("new-task-label").value.trim();
+      if (!code || !label) return showError("Enter both a code and a label.");
+      try {
+        await apiPost("upsertTaskCode", { code, label });
+        document.getElementById("new-task-code").value = "";
+        document.getElementById("new-task-label").value = "";
+        showStatus("Task code added.");
+        load();
+      } catch (err) {
+        showError(err.message);
+      }
+    });
+
+    load();
+  </script>
+</body>
+</html>

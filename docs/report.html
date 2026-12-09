@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Report — Time Tracker</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0b1220" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <nav>
+    <a class="brand" href="./index.html">Time Tracker</a>
+    <a href="./index.html">Today</a>
+    <a href="./log.html">Log</a>
+    <a class="active" href="./report.html">Report</a>
+    <a href="./settings.html">Settings</a>
+  </nav>
+  <main>
+    <h1>Report</h1>
+
+    <div class="row">
+      <select id="period-type">
+        <option value="week">Week (Sun–Sat)</option>
+        <option value="pay">Pay period (14 days)</option>
+      </select>
+    </div>
+
+    <div class="row" style="margin-top:0.75rem;">
+      <button id="prev-btn">&larr; Prev</button>
+      <span id="range-label" class="muted"></span>
+      <button id="next-btn">Next &rarr;</button>
+    </div>
+
+    <div class="panel" style="margin-top:1rem;">
+      <table>
+        <thead>
+          <tr><th>Grant</th><th>Job</th><th>Task</th><th>Hours</th><th>Notes</th></tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" class="muted" style="display:none;">No entries in this period.</p>
+    </div>
+
+    <a id="csv-link" class="btn" href="#" target="_blank">Export CSV</a>
+    <p id="error" class="error" style="display:none;"></p>
+  </main>
+
+  <script src="./api.js"></script>
+  <script>
+    registerServiceWorker();
+
+    let delta = 0;
+    const typeSel = document.getElementById("period-type");
+    const rangeLabel = document.getElementById("range-label");
+    const rowsEl = document.getElementById("rows");
+    const emptyEl = document.getElementById("empty");
+    const errorEl = document.getElementById("error");
+    const csvLink = document.getElementById("csv-link");
+
+    function showError(msg) {
+      errorEl.textContent = msg;
+      errorEl.style.display = "block";
+    }
+
+    async function load() {
+      try {
+        const { start, end } = await apiGet({ action: "period", type: typeSel.value, delta });
+        rangeLabel.textContent = `${start} to ${end}`;
+
+        const url = new URL(APPS_SCRIPT_URL);
+        url.searchParams.set("action", "report");
+        url.searchParams.set("start", start);
+        url.searchParams.set("end", end);
+        url.searchParams.set("format", "csv");
+        csvLink.href = url.toString();
+
+        const { rows } = await apiGet({ action: "report", start, end });
+        if (rows.length === 0) {
+          rowsEl.innerHTML = "";
+          emptyEl.style.display = "block";
+        } else {
+          emptyEl.style.display = "none";
+          rowsEl.innerHTML = rows
+            .map(
+              (r) => `<tr>
+                <td>${r.jobTitle}</td>
+                <td>${r.jobCode}</td>
+                <td>${r.taskCode} — ${r.taskLabel}</td>
+                <td>${r.combinedHours}</td>
+                <td>${r.combinedNotes}</td>
+              </tr>`
+            )
+            .join("");
+        }
+      } catch (err) {
+        showError(`Couldn't load report: ${err.message}`);
+      }
+    }
+
+    typeSel.addEventListener("change", () => { delta = 0; load(); });
+    document.getElementById("prev-btn").addEventListener("click", () => { delta -= 1; load(); });
+    document.getElementById("next-btn").addEventListener("click", () => { delta += 1; load(); });
+
+    load();
+  </script>
+</body>
+</html>
