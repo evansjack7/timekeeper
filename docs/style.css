@@ -217,13 +217,12 @@ tr.total-row td {
 
 .date-field {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  line-height: 1.1;
+  gap: 0.6rem;
 }
 
-.date-field input { width: auto; text-align: center; }
-.date-field span { font-size: 0.75rem; margin-top: 0.15rem; }
+.date-field input { width: auto; }
+.date-field span { font-size: 0.85rem; white-space: nowrap; }
 
 /* ===== Pay period: two Sun–Sat week rows ===== */
 

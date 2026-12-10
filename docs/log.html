@@ -22,8 +22,8 @@
       <div class="date-nav">
         <button id="prev-day-btn" class="icon-btn" type="button" aria-label="Previous day">&larr;</button>
         <div class="date-field">
-          <input id="date" type="date" />
           <span id="date-weekday" class="muted"></span>
+          <input id="date" type="date" />
         </div>
         <button id="next-day-btn" class="icon-btn" type="button" aria-label="Next day">&rarr;</button>
       </div>
@@ -60,6 +60,7 @@
     <p id="error" class="error" style="display:none;"></p>
 
     <h2 style="margin-top:1.5rem;">Logged for this date</h2>
+    <p id="period-subtotal" class="muted" style="margin:-0.5rem 0 0.75rem;"></p>
     <div id="logged-list" class="panel"></div>
   </main>
 
@@ -160,12 +161,36 @@
       document.getElementById("date-weekday").textContent = d.toLocaleDateString(undefined, { weekday: "long" });
     }
 
+    function round(n) { return Math.round(n * 100) / 100; }
+
+    // The 14-day pay period is always two complete Sun-Sat weeks back to
+    // back (it's anchored to a Sunday), so the first/second half of the
+    // days returned for the period IS the week — no separate week lookup
+    // needed, just split the 14 days in two and check which half the
+    // selected date falls in.
+    async function loadPeriodTotals() {
+      try {
+        const { start, end } = await apiGet({ action: "period", type: "pay", date: dateInput.value, delta: 0 });
+        const { days } = await apiGet({ action: "periodDays", start, end });
+        const periodTotal = round(days.reduce((sum, d) => sum + d.totalHours, 0));
+        const weekDays = dateInput.value <= days[6].date ? days.slice(0, 7) : days.slice(7, 14);
+        const weekTotal = round(weekDays.reduce((sum, d) => sum + d.totalHours, 0));
+        document.getElementById("period-subtotal").textContent = `Total for pay period   ${weekTotal} / ${periodTotal}h`;
+      } catch (err) {
+        document.getElementById("period-subtotal").textContent = "";
+      }
+    }
+
+    function refreshLoggedPanel() {
+      return Promise.all([loadLoggedForDate(), loadPeriodTotals()]);
+    }
+
     function shiftDate(deltaDays) {
       const d = new Date(dateInput.value + "T00:00:00");
       d.setDate(d.getDate() + deltaDays);
       dateInput.value = d.toISOString().slice(0, 10);
       updateWeekday();
-      loadLoggedForDate();
+      refreshLoggedPanel();
     }
 
     async function init() {
@@ -176,14 +201,14 @@
         const paramDate = new URLSearchParams(location.search).get("date");
         dateInput.value = paramDate || new Date().toISOString().slice(0, 10);
         updateWeekday();
-        await loadLoggedForDate();
+        await refreshLoggedPanel();
       } catch (err) {
         showError(`Couldn't load jobs/task codes: ${err.message}`);
       }
     }
 
     jobInput.addEventListener("change", populateTaskOptions);
-    dateInput.addEventListener("change", () => { updateWeekday(); loadLoggedForDate(); });
+    dateInput.addEventListener("change", () => { updateWeekday(); refreshLoggedPanel(); });
     document.getElementById("prev-day-btn").addEventListener("click", () => shiftDate(-1));
     document.getElementById("next-day-btn").addEventListener("click", () => shiftDate(1));
     noteInput.addEventListener("input", () => {
@@ -209,7 +234,7 @@
         document.getElementById("note-count").textContent = "0/100";
         populateTaskOptions();
         jobInput.focus();
-        loadLoggedForDate();
+        refreshLoggedPanel();
       } catch (err) {
         showError(err.message);
       }
