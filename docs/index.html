@@ -20,8 +20,8 @@
     <div class="section-header">
       <h1>This pay period</h1>
       <div class="stat-group">
-        <div class="stat"><span class="stat-label">Range</span><span class="stat-value" id="period-range"></span></div>
-        <div class="stat"><span class="stat-label">Total</span><span class="stat-value" id="period-total"></span></div>
+        <div class="stat"><span class="stat-label">Range</span><span class="stat-value skeleton" id="period-range">Nov 29 – Dec 12</span></div>
+        <div class="stat"><span class="stat-label">Total</span><span class="stat-value skeleton" id="period-total">00.00h</span></div>
       </div>
     </div>
 
@@ -79,6 +79,23 @@
 
     function roundHours(n) { return Math.round(n * 100) / 100; }
 
+    function skeletonDayCard() {
+      return `<div class="day-card">
+        <div class="day-head"><span class="skeleton" style="width:3.5rem;">Mon 1</span><span class="skeleton" style="width:1.8rem;">0h</span></div>
+        <div class="day-lines">
+          <span class="skeleton" style="display:block;width:100%;margin-bottom:0.3rem;">Loading</span>
+          <span class="skeleton" style="display:block;width:70%;">Loading</span>
+        </div>
+      </div>`;
+    }
+    function skeletonWeekBlock() {
+      return `<div class="week-block">
+        <div class="week-header"><span class="skeleton" style="width:9rem;">Nov 29 – Dec 5, 2026</span><span class="skeleton" style="width:2.5rem;">00h</span></div>
+        <div class="week-grid">${Array(7).fill(0).map(skeletonDayCard).join("")}</div>
+      </div>`;
+    }
+    stripEl.innerHTML = skeletonWeekBlock() + skeletonWeekBlock();
+
     function dayCardHtml(day) {
       const isToday = day.date === todayStr;
       const lines = day.lines.length
@@ -113,9 +130,12 @@
       try {
         const { start, end } = await apiGet({ action: "period", type: "pay", delta: 0 });
         rangeEl.textContent = formatRange(start, end);
+        rangeEl.classList.remove("skeleton");
         const { days } = await apiGet({ action: "periodDays", start, end });
 
-        document.getElementById("period-total").textContent = `${roundHours(days.reduce((sum, d) => sum + d.totalHours, 0))}h`;
+        const periodTotalEl = document.getElementById("period-total");
+        periodTotalEl.textContent = `${roundHours(days.reduce((sum, d) => sum + d.totalHours, 0))}h`;
+        periodTotalEl.classList.remove("skeleton");
 
         const week1 = days.slice(0, 7);
         const week2 = days.slice(7, 14);

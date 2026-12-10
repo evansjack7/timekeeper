@@ -19,11 +19,12 @@
   <main>
     <h1>Report</h1>
 
-    <div class="row">
-      <select id="period-type">
-        <option value="week">Week (Sun–Sat)</option>
-        <option value="pay">Pay period (14 days)</option>
-      </select>
+    <div class="custom-select" id="period-type-select">
+      <button type="button" class="btn custom-select-btn" id="period-type-btn" aria-haspopup="true" aria-expanded="false">Week (Sun–Sat)</button>
+      <div class="custom-select-menu" id="period-type-menu" hidden>
+        <button type="button" class="custom-select-option" data-value="week">Week (Sun–Sat)</button>
+        <button type="button" class="custom-select-option" data-value="pay">Pay period (14 days)</button>
+      </div>
     </div>
 
     <div class="row" style="margin-top:0.75rem;">
@@ -51,7 +52,9 @@
     registerServiceWorker();
 
     let delta = 0;
-    const typeSel = document.getElementById("period-type");
+    let periodType = "week";
+    const periodTypeBtn = document.getElementById("period-type-btn");
+    const periodTypeMenu = document.getElementById("period-type-menu");
     const rangeLabel = document.getElementById("range-label");
     const rowsEl = document.getElementById("rows");
     const emptyEl = document.getElementById("empty");
@@ -72,7 +75,7 @@
 
     async function load() {
       try {
-        const { start, end } = await apiGet({ action: "period", type: typeSel.value, delta });
+        const { start, end } = await apiGet({ action: "period", type: periodType, delta });
         rangeLabel.textContent = formatRange(start, end);
 
         const url = new URL(APPS_SCRIPT_URL);
@@ -107,7 +110,30 @@
       }
     }
 
-    typeSel.addEventListener("change", () => { delta = 0; load(); });
+    function closePeriodTypeMenu() {
+      periodTypeMenu.hidden = true;
+      periodTypeBtn.setAttribute("aria-expanded", "false");
+    }
+    periodTypeBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const opening = periodTypeMenu.hidden;
+      periodTypeMenu.hidden = !opening;
+      periodTypeBtn.setAttribute("aria-expanded", String(opening));
+    });
+    periodTypeMenu.querySelectorAll(".custom-select-option").forEach((opt) => {
+      opt.addEventListener("click", () => {
+        periodType = opt.dataset.value;
+        periodTypeBtn.textContent = opt.textContent;
+        closePeriodTypeMenu();
+        delta = 0;
+        load();
+      });
+    });
+    document.addEventListener("click", (e) => {
+      if (!document.getElementById("period-type-select").contains(e.target)) closePeriodTypeMenu();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePeriodTypeMenu(); });
+
     document.getElementById("prev-btn").addEventListener("click", () => { delta -= 1; load(); });
     document.getElementById("next-btn").addEventListener("click", () => { delta += 1; load(); });
 

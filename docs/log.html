@@ -20,12 +20,21 @@
     <h1>Log time</h1>
     <div class="date-bar">
       <button id="prev-day-btn" class="chevron-btn" type="button" aria-label="Previous day">&lsaquo;</button>
-      <button id="date-label-btn" class="date-label-btn" type="button" aria-label="Pick a date">
-        <span id="date-label-text"></span>
-        <span class="date-icon" aria-hidden="true">&#128197;</span>
-      </button>
+      <div class="date-picker" id="date-picker">
+        <button id="date-label-btn" class="btn date-label-btn" type="button" aria-haspopup="true" aria-expanded="false">
+          <span id="date-label-text"></span>
+        </button>
+        <div class="calendar-popover" id="calendar-popover" hidden>
+          <div class="calendar-head">
+            <button type="button" id="cal-prev-month" class="chevron-btn" aria-label="Previous month">&lsaquo;</button>
+            <span id="cal-month-label"></span>
+            <button type="button" id="cal-next-month" class="chevron-btn" aria-label="Next month">&rsaquo;</button>
+          </div>
+          <div class="calendar-grid" id="calendar-grid"></div>
+        </div>
+      </div>
       <button id="next-day-btn" class="chevron-btn" type="button" aria-label="Next day">&rsaquo;</button>
-      <input id="date" type="date" class="date-input-hidden" aria-hidden="true" tabindex="-1" />
+      <input id="date" type="hidden" />
     </div>
 
     <div class="entry-grid">
@@ -57,9 +66,9 @@
     <div class="section-header">
       <h2>Logged for this date</h2>
       <div class="stat-group">
-        <div class="stat"><span class="stat-label">Day</span><span class="stat-value" id="stat-day">0h</span></div>
-        <div class="stat"><span class="stat-label">Week</span><span class="stat-value" id="stat-week">0h</span></div>
-        <div class="stat"><span class="stat-label">Pay period</span><span class="stat-value" id="stat-period">0h</span></div>
+        <div class="stat"><span class="stat-label">Day</span><span class="stat-value skeleton" id="stat-day">0.00h</span></div>
+        <div class="stat"><span class="stat-label">Week</span><span class="stat-value skeleton" id="stat-week">00.00h</span></div>
+        <div class="stat"><span class="stat-label">Pay period</span><span class="stat-value skeleton" id="stat-period">00.00h</span></div>
       </div>
     </div>
     <div id="logged-list" class="panel"></div>
@@ -132,11 +141,18 @@
       return byCode[0] || byText[0] || null;
     }
 
+    function skeletonEntryRow() {
+      return '<div class="entry-row"><span class="skeleton" style="width:60%;display:inline-block;">Loading…</span><span class="skeleton" style="width:2.5rem;display:inline-block;">0h</span></div>';
+    }
+    loggedListEl.innerHTML = skeletonEntryRow() + skeletonEntryRow();
+
     async function loadLoggedForDate() {
       try {
         const { rows } = await apiGet({ action: "report", start: dateInput.value, end: dateInput.value });
         const total = round(rows.reduce((sum, r) => sum + r.combinedHours, 0));
-        document.getElementById("stat-day").textContent = `${total}h`;
+        const statDay = document.getElementById("stat-day");
+        statDay.textContent = `${total}h`;
+        statDay.classList.remove("skeleton");
         loggedListEl.innerHTML = rows.length
           ? rows
               .map(
@@ -174,8 +190,12 @@
         const periodTotal = round(days.reduce((sum, d) => sum + d.totalHours, 0));
         const weekDays = dateInput.value <= days[6].date ? days.slice(0, 7) : days.slice(7, 14);
         const weekTotal = round(weekDays.reduce((sum, d) => sum + d.totalHours, 0));
-        document.getElementById("stat-week").textContent = `${weekTotal}h`;
-        document.getElementById("stat-period").textContent = `${periodTotal}h`;
+        const statWeek = document.getElementById("stat-week");
+        const statPeriod = document.getElementById("stat-period");
+        statWeek.textContent = `${weekTotal}h`;
+        statPeriod.textContent = `${periodTotal}h`;
+        statWeek.classList.remove("skeleton");
+        statPeriod.classList.remove("skeleton");
       } catch (err) {
         // non-critical — leave the last-known totals rather than surfacing an error here
       }
@@ -185,13 +205,85 @@
       return Promise.all([loadLoggedForDate(), loadPeriodTotals()]);
     }
 
+    // A single entry point for "the selected date changed" — everything
+    // that depends on dateInput.value (the label, the open calendar if
+    // any, the logged list, the stat totals) goes through here instead of
+    // a native "change" event, since dateInput is a plain hidden field
+    // with no browser UI of its own to fire one.
+    function setDate(newDateStr) {
+      dateInput.value = newDateStr;
+      updateDateLabel();
+      if (!calendarPopoverEl.hidden) renderCalendar();
+      refreshLoggedPanel();
+    }
+
     function shiftDate(deltaDays) {
       const d = new Date(dateInput.value + "T00:00:00");
       d.setDate(d.getDate() + deltaDays);
-      dateInput.value = d.toISOString().slice(0, 10);
-      updateDateLabel();
-      refreshLoggedPanel();
+      setDate(d.toISOString().slice(0, 10));
     }
+
+    // ===== Custom calendar popover (replaces the native date picker) =====
+
+    const dateLabelBtn = document.getElementById("date-label-btn");
+    const calendarPopoverEl = document.getElementById("calendar-popover");
+    const calendarGridEl = document.getElementById("calendar-grid");
+    const calMonthLabelEl = document.getElementById("cal-month-label");
+    let calendarViewDate = new Date();
+
+    function openCalendar() {
+      calendarViewDate = new Date(dateInput.value + "T00:00:00");
+      renderCalendar();
+      calendarPopoverEl.hidden = false;
+      dateLabelBtn.setAttribute("aria-expanded", "true");
+    }
+    function closeCalendar() {
+      calendarPopoverEl.hidden = true;
+      dateLabelBtn.setAttribute("aria-expanded", "false");
+    }
+    function renderCalendar() {
+      const year = calendarViewDate.getFullYear();
+      const month = calendarViewDate.getMonth();
+      calMonthLabelEl.textContent = calendarViewDate.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+
+      const startDow = new Date(year, month, 1).getDay();
+      const daysInMonth = new Date(year, month + 1, 0).getDate();
+      const todayIso = new Date().toISOString().slice(0, 10);
+      const selectedIso = dateInput.value;
+
+      let html = ["S", "M", "T", "W", "T", "F", "S"].map((d) => `<span class="cal-dow">${d}</span>`).join("");
+      for (let i = 0; i < startDow; i++) html += "<span></span>";
+      for (let day = 1; day <= daysInMonth; day++) {
+        const iso = `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const classes = ["cal-day"];
+        if (iso === selectedIso) classes.push("selected");
+        if (iso === todayIso) classes.push("today");
+        html += `<button type="button" class="${classes.join(" ")}" data-date="${iso}">${day}</button>`;
+      }
+      calendarGridEl.innerHTML = html;
+      calendarGridEl.querySelectorAll(".cal-day").forEach((btn) => {
+        btn.addEventListener("click", () => { setDate(btn.dataset.date); closeCalendar(); });
+      });
+    }
+
+    dateLabelBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      calendarPopoverEl.hidden ? openCalendar() : closeCalendar();
+    });
+    document.getElementById("cal-prev-month").addEventListener("click", (e) => {
+      e.stopPropagation();
+      calendarViewDate.setMonth(calendarViewDate.getMonth() - 1);
+      renderCalendar();
+    });
+    document.getElementById("cal-next-month").addEventListener("click", (e) => {
+      e.stopPropagation();
+      calendarViewDate.setMonth(calendarViewDate.getMonth() + 1);
+      renderCalendar();
+    });
+    document.addEventListener("click", (e) => {
+      if (!document.getElementById("date-picker").contains(e.target)) closeCalendar();
+    });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeCalendar(); });
 
     async function init() {
       try {
@@ -208,11 +300,6 @@
     }
 
     jobInput.addEventListener("change", populateTaskOptions);
-    dateInput.addEventListener("change", () => { updateDateLabel(); refreshLoggedPanel(); });
-    document.getElementById("date-label-btn").addEventListener("click", () => {
-      if (dateInput.showPicker) dateInput.showPicker();
-      else dateInput.focus();
-    });
     document.getElementById("prev-day-btn").addEventListener("click", () => shiftDate(-1));
     document.getElementById("next-day-btn").addEventListener("click", () => shiftDate(1));
     noteInput.addEventListener("input", () => {
