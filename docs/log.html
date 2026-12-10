@@ -5,33 +5,28 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Log time — Timekeeper</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#122540" />
+  <meta name="theme-color" content="#f3f6f4" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <nav>
     <a class="brand" href="./index.html">Timekeeper</a>
-    <a href="./index.html">Today</a>
+    <a href="./index.html">Overview</a>
     <a class="active" href="./log.html">Log</a>
     <a href="./report.html">Report</a>
     <a href="./settings.html">Settings</a>
   </nav>
   <main>
-    <div class="row">
-      <h1>Log time</h1>
-      <div class="date-nav">
-        <button id="prev-day-btn" class="icon-btn" type="button" aria-label="Previous day">&larr;</button>
-        <div class="date-field">
-          <span id="date-weekday" class="muted"></span>
-          <input id="date" type="date" />
-        </div>
-        <button id="next-day-btn" class="icon-btn" type="button" aria-label="Next day">&rarr;</button>
-      </div>
+    <h1>Log time</h1>
+    <div class="date-bar">
+      <button id="prev-day-btn" class="chevron-btn" type="button" aria-label="Previous day">&lsaquo;</button>
+      <button id="date-label-btn" class="date-label-btn" type="button" aria-label="Pick a date">
+        <span id="date-label-text"></span>
+        <span class="date-icon" aria-hidden="true">&#128197;</span>
+      </button>
+      <button id="next-day-btn" class="chevron-btn" type="button" aria-label="Next day">&rsaquo;</button>
+      <input id="date" type="date" class="date-input-hidden" aria-hidden="true" tabindex="-1" />
     </div>
-    <p class="muted" style="margin-top:-0.5rem;">
-      Type to search job/task — <kbd>Tab</kbd> or <kbd>Enter</kbd> completes the match and moves to the next field.
-      Job and task clear after saving, ready for the next entry.
-    </p>
 
     <div class="entry-grid">
       <div>
@@ -59,8 +54,14 @@
     <p id="status" class="toast" style="display:none;"></p>
     <p id="error" class="error" style="display:none;"></p>
 
-    <h2 style="margin-top:1.5rem;">Logged for this date</h2>
-    <p id="period-subtotal" class="muted" style="margin:-0.5rem 0 0.75rem;"></p>
+    <div class="section-header">
+      <h2>Logged for this date</h2>
+      <div class="stat-group">
+        <div class="stat"><span class="stat-label">Day</span><span class="stat-value" id="stat-day">0h</span></div>
+        <div class="stat"><span class="stat-label">Week</span><span class="stat-value" id="stat-week">0h</span></div>
+        <div class="stat"><span class="stat-label">Pay period</span><span class="stat-value" id="stat-period">0h</span></div>
+      </div>
+    </div>
     <div id="logged-list" class="panel"></div>
   </main>
 
@@ -134,34 +135,32 @@
     async function loadLoggedForDate() {
       try {
         const { rows } = await apiGet({ action: "report", start: dateInput.value, end: dateInput.value });
-        if (!rows.length) {
-          loggedListEl.innerHTML = '<p class="muted" style="margin:0;">Nothing logged yet.</p>';
-          return;
-        }
-        const total = Math.round(rows.reduce((sum, r) => sum + r.combinedHours, 0) * 100) / 100;
-        const rowsHtml = rows
-          .map(
-            (r) => `<div class="entry-row">
-              <span>
-                <strong>${r.jobCode} - ${r.taskCode}</strong> — ${r.jobTitle} / ${r.taskDescription || r.taskLabel}
-                <span class="pill" style="display:block;">${r.combinedNotes}</span>
-              </span>
-              <span>${r.combinedHours}h</span>
-            </div>`
-          )
-          .join("");
-        loggedListEl.innerHTML = `<div class="entry-row day-total"><span>Total for day</span><span>${total}h</span></div>${rowsHtml}`;
+        const total = round(rows.reduce((sum, r) => sum + r.combinedHours, 0));
+        document.getElementById("stat-day").textContent = `${total}h`;
+        loggedListEl.innerHTML = rows.length
+          ? rows
+              .map(
+                (r) => `<div class="entry-row">
+                  <span>
+                    <strong>${r.jobCode} - ${r.taskCode}</strong> — ${r.jobTitle} / ${r.taskDescription || r.taskLabel}
+                    ${r.combinedNotes ? `<span class="pill" style="display:block;width:fit-content;">${r.combinedNotes}</span>` : ""}
+                  </span>
+                  <span>${r.combinedHours}h</span>
+                </div>`
+              )
+              .join("")
+          : '<p class="muted" style="margin:0;">Nothing logged yet.</p>';
       } catch (err) {
         showError(`Couldn't load today's entries: ${err.message}`);
       }
     }
 
-    function updateWeekday() {
-      const d = new Date(dateInput.value + "T00:00:00");
-      document.getElementById("date-weekday").textContent = d.toLocaleDateString(undefined, { weekday: "long" });
-    }
-
     function round(n) { return Math.round(n * 100) / 100; }
+
+    function updateDateLabel() {
+      const d = new Date(dateInput.value + "T00:00:00");
+      document.getElementById("date-label-text").textContent = d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+    }
 
     // The 14-day pay period is always two complete Sun-Sat weeks back to
     // back (it's anchored to a Sunday), so the first/second half of the
@@ -175,9 +174,10 @@
         const periodTotal = round(days.reduce((sum, d) => sum + d.totalHours, 0));
         const weekDays = dateInput.value <= days[6].date ? days.slice(0, 7) : days.slice(7, 14);
         const weekTotal = round(weekDays.reduce((sum, d) => sum + d.totalHours, 0));
-        document.getElementById("period-subtotal").textContent = `Total for pay period   ${weekTotal} / ${periodTotal}h`;
+        document.getElementById("stat-week").textContent = `${weekTotal}h`;
+        document.getElementById("stat-period").textContent = `${periodTotal}h`;
       } catch (err) {
-        document.getElementById("period-subtotal").textContent = "";
+        // non-critical — leave the last-known totals rather than surfacing an error here
       }
     }
 
@@ -189,7 +189,7 @@
       const d = new Date(dateInput.value + "T00:00:00");
       d.setDate(d.getDate() + deltaDays);
       dateInput.value = d.toISOString().slice(0, 10);
-      updateWeekday();
+      updateDateLabel();
       refreshLoggedPanel();
     }
 
@@ -200,7 +200,7 @@
         populateTaskOptions(); // job is blank, so this list is empty until one's picked
         const paramDate = new URLSearchParams(location.search).get("date");
         dateInput.value = paramDate || new Date().toISOString().slice(0, 10);
-        updateWeekday();
+        updateDateLabel();
         await refreshLoggedPanel();
       } catch (err) {
         showError(`Couldn't load jobs/task codes: ${err.message}`);
@@ -208,7 +208,11 @@
     }
 
     jobInput.addEventListener("change", populateTaskOptions);
-    dateInput.addEventListener("change", () => { updateWeekday(); refreshLoggedPanel(); });
+    dateInput.addEventListener("change", () => { updateDateLabel(); refreshLoggedPanel(); });
+    document.getElementById("date-label-btn").addEventListener("click", () => {
+      if (dateInput.showPicker) dateInput.showPicker();
+      else dateInput.focus();
+    });
     document.getElementById("prev-day-btn").addEventListener("click", () => shiftDate(-1));
     document.getElementById("next-day-btn").addEventListener("click", () => shiftDate(1));
     noteInput.addEventListener("input", () => {

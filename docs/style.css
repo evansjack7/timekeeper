@@ -1,21 +1,25 @@
-/* Colors lifted from the Local Motion Obsidian theme's dark-mode palette
-   (sage #cedc8f, sky #dcebf2, navy #1b3e7e, signal #e94922), lightened a
-   notch from the first pass — same mapping the theme uses: navy deepens
-   into surfaces, sky is body text, sage is headings/brand, signal is the
-   one accent color for actions and "this is the thing you're on right
-   now" (the today card, primary buttons). */
+/* Local Motion palette (sage #cedc8f, sky #dcebf2, navy #1b3e7e, signal
+   #e94922), light mode. Per the brand rule, sage never carries text on a
+   light background — it's used only as a soft chip/border tint, never as
+   a foreground color. Navy is both the heading color and body text (dark
+   enough to read on light surfaces); signal orange is reserved for the
+   one "this is the active thing" moment: primary buttons, the active nav
+   link, today's card, focus rings. */
 :root {
-  color-scheme: dark;
-  --bg: #122540;
-  --panel: #17304f;
-  --input-bg: #1d3a5e;
-  --border: #2f5078;
-  --text: #e8f1f6;
-  --muted: #aec6d8;
-  --heading: #d8e6a4;
-  --accent: #ea5a35;
-  --accent-hover: #f56b45;
-  --danger: #ff7b7f;
+  color-scheme: light;
+  --bg: #f3f6f4;
+  --panel: #ffffff;
+  --input-bg: #ffffff;
+  --border: #dde5e1;
+  --text: #16213a;
+  --muted: #62748a;
+  --heading: #1b3e7e;
+  --accent: #e94922;
+  --accent-hover: #d13d1a;
+  --sage: #cedc8f;
+  --sage-tint: #eef3dc;
+  --danger: #c23616;
+  --success: #1c7a4d;
 }
 
 * { box-sizing: border-box; }
@@ -30,8 +34,9 @@ body {
 nav {
   display: flex;
   align-items: center;
-  gap: 1.25rem;
+  gap: 1.5rem;
   padding: 1rem 1.25rem;
+  background: var(--panel);
   border-bottom: 1px solid var(--border);
 }
 
@@ -39,10 +44,12 @@ nav a {
   color: var(--muted);
   text-decoration: none;
   font-size: 0.95rem;
+  padding-bottom: 0.2rem;
+  border-bottom: 2px solid transparent;
 }
 
 nav a.brand {
-  color: var(--text);
+  color: var(--heading);
   font-weight: 700;
   margin-right: auto;
 }
@@ -50,12 +57,13 @@ nav a.brand {
 nav a.active {
   color: var(--heading);
   font-weight: 600;
+  border-bottom-color: var(--accent);
 }
 
 main {
   max-width: 640px;
   margin: 0 auto;
-  padding: 1.5rem 1.25rem 3rem;
+  padding: 1.75rem 1.25rem 3rem;
 }
 
 main.wide {
@@ -66,14 +74,30 @@ h1 {
   font-size: 1.5rem;
   margin: 0 0 1rem;
   color: var(--heading);
+  font-weight: 700;
 }
 
+/* Section labels, not banners: a quiet uppercase caption rather than a
+   full-width underline, so a page with several of these doesn't read as
+   a stack of competing headers. */
 h2 {
-  font-size: 1.1rem;
-  color: var(--heading);
-  border-bottom: 2px solid var(--heading);
-  padding-bottom: 0.2em;
+  font-size: 0.78rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  margin: 2rem 0 0.6rem;
 }
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
+}
+
+.section-header h1, .section-header h2 { margin: 0; }
 
 .row {
   display: flex;
@@ -86,9 +110,10 @@ h2 {
 .panel {
   border: 1px solid var(--border);
   background: var(--panel);
-  border-radius: 0.6rem;
+  border-radius: 0.65rem;
   padding: 0.9rem;
   margin-bottom: 1rem;
+  box-shadow: 0 1px 2px rgba(22, 33, 58, 0.04);
 }
 
 .muted { color: var(--muted); }
@@ -103,21 +128,16 @@ button, .btn {
   cursor: pointer;
 }
 
-button:hover, .btn:hover { border-color: var(--heading); }
+button:hover, .btn:hover { border-color: var(--accent); color: var(--accent); }
 
 button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: white;
 }
-button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: white; }
 
 button.danger { color: var(--danger); border-color: var(--danger); }
-
-button.icon-btn {
-  padding: 0.4rem 0.65rem;
-  line-height: 1;
-}
 
 .grid-buttons {
   display: grid;
@@ -145,25 +165,13 @@ input, select, textarea {
 
 input:focus, select:focus, textarea:focus {
   outline: none;
-  border-color: var(--heading);
-  box-shadow: 0 0 0 2px rgba(216, 230, 164, 0.25);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(233, 73, 34, 0.15);
 }
 
 textarea { resize: vertical; min-height: 4rem; }
 
 input[type="checkbox"] { accent-color: var(--accent); width: auto; }
-
-/* Native date picker: round it like the rest of the form and tint the
-   calendar glyph toward the sage heading color instead of the default
-   flat white, so it reads as part of the theme rather than a browser
-   default dropped on top of it. */
-input[type="date"] {
-  cursor: pointer;
-}
-input[type="date"]::-webkit-calendar-picker-indicator {
-  filter: invert(0.9) sepia(1) saturate(4) hue-rotate(40deg) brightness(1.1);
-  cursor: pointer;
-}
 
 /* Dropdown <select> fields: flat browser chrome replaced with a custom
    chevron so it matches the text inputs instead of looking like a
@@ -171,7 +179,7 @@ input[type="date"]::-webkit-calendar-picker-indicator {
 select {
   appearance: none;
   -webkit-appearance: none;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'><path d='M1 1l6 6 6-6' fill='none' stroke='%23aec6d8' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='14' height='9' viewBox='0 0 14 9'><path d='M1 1l6 6 6-6' fill='none' stroke='%2362748a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>");
   background-repeat: no-repeat;
   background-position: right 0.75rem center;
   padding-right: 2.2rem;
@@ -190,6 +198,8 @@ th, td {
   vertical-align: top;
 }
 
+th { color: var(--muted); font-weight: 600; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; }
+
 tr.total-row td {
   font-weight: 700;
   color: var(--heading);
@@ -207,38 +217,96 @@ tr.total-row td {
   .entry-grid { grid-template-columns: 1fr; }
 }
 
-/* ===== Date nav (Log page) ===== */
+/* ===== Stat group: compact labeled numbers beside a heading, instead of
+   a second full-width "header" row competing with the section title ===== */
 
-.date-nav {
+.stat-group {
+  display: flex;
+  gap: 1.25rem;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 3.5rem;
+}
+
+.stat-label {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+
+.stat-value {
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--heading);
+}
+
+/* ===== Date bar (Log page) — chevrons flank a pill button showing the
+   weekday + date; the native date input lives off-screen and only opens
+   via the pill, so there's no raw browser date box inline. ===== */
+
+.date-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.75rem;
+  margin: 0.25rem 0 1.5rem;
+}
+
+.chevron-btn {
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 50%;
+  padding: 0;
+  font-size: 1.15rem;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.date-label-btn {
   display: flex;
   align-items: center;
   gap: 0.5rem;
+  border-radius: 999px;
+  padding: 0.5rem 1.15rem;
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--heading);
 }
 
-.date-field {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
+.date-label-btn .date-icon { opacity: 0.6; font-size: 0.9rem; }
+
+.date-input-hidden {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
 }
 
-.date-field input { width: auto; }
-.date-field span { font-size: 0.85rem; white-space: nowrap; }
-
-/* ===== Pay period: two Sun–Sat week rows ===== */
-
-.period-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
+/* ===== Pay period: two Sun–Sat week rows, each visually grouped as its
+   own card so the whole period doesn't read as one undifferentiated grid
+   ===== */
 
 .pay-period {
   display: flex;
   flex-direction: column;
-  gap: 1rem;
+  gap: 1.5rem;
 }
 
-.week-block { margin-bottom: 0.25rem; }
+.week-block {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 0.85rem;
+  padding: 0.85rem;
+}
 
 .week-header {
   display: flex;
@@ -246,7 +314,8 @@ tr.total-row td {
   align-items: baseline;
   font-size: 0.85rem;
   color: var(--muted);
-  margin-bottom: 0.4rem;
+  margin-bottom: 0.6rem;
+  padding: 0 0.1rem;
 }
 
 .week-header strong { color: var(--heading); }
@@ -291,6 +360,8 @@ tr.total-row td {
   margin-bottom: 0.4rem;
 }
 
+.day-head strong { color: var(--heading); }
+
 .day-lines {
   flex: 1;
   font-size: 0.75rem;
@@ -312,10 +383,16 @@ tr.total-row td {
   padding: 0.4rem 0.6rem;
 }
 
-/* ===== Condensed check-in panel ===== */
+/* ===== Check-in: a clearly separate, secondary block below the period
+   cards — generous top margin plus its own quiet label, rather than
+   sitting flush against the calendar grid ===== */
+
+.checkin-section { margin-top: 2.5rem; }
 
 .check-in-mini {
-  padding: 0.6rem 0.9rem;
+  padding: 0.65rem 0.9rem;
+  background: var(--sage-tint);
+  border-color: var(--border);
 }
 
 .check-in-mini .row { gap: 0.5rem 0.75rem; }
@@ -329,6 +406,7 @@ tr.total-row td {
 .mini-buttons button {
   padding: 0.35rem 0.65rem;
   font-size: 0.8rem;
+  background: var(--panel);
 }
 
 /* ===== Logged-for-date list (Log page) ===== */
@@ -338,21 +416,20 @@ tr.total-row td {
   justify-content: space-between;
   align-items: center;
   gap: 0.75rem;
-  padding: 0.5rem 0;
+  padding: 0.6rem 0;
   border-bottom: 1px solid var(--border);
 }
 
 .entry-row:last-child { border-bottom: none; }
 
-.entry-row.day-total {
-  font-weight: 700;
-  color: var(--heading);
-  border-bottom: 2px solid var(--heading);
-}
-
 .pill {
-  font-size: 0.75rem;
-  color: var(--muted);
+  display: inline-block;
+  font-size: 0.72rem;
+  color: var(--heading);
+  background: var(--sage-tint);
+  border-radius: 999px;
+  padding: 0.1rem 0.55rem;
+  margin-top: 0.25rem;
 }
 
 .error {
@@ -362,7 +439,7 @@ tr.total-row td {
 }
 
 .toast {
-  color: #8fe8b4;
+  color: var(--success);
   font-size: 0.9rem;
   margin-top: 0.5rem;
 }

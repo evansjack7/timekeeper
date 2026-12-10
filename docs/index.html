@@ -3,39 +3,42 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <title>Timekeeper</title>
+  <title>Timekeeper — Overview</title>
   <link rel="manifest" href="./manifest.json" />
-  <meta name="theme-color" content="#122540" />
+  <meta name="theme-color" content="#f3f6f4" />
   <link rel="stylesheet" href="./style.css" />
 </head>
 <body>
   <nav>
     <a class="brand" href="./index.html">Timekeeper</a>
-    <a class="active" href="./index.html">Today</a>
+    <a class="active" href="./index.html">Overview</a>
     <a href="./log.html">Log</a>
     <a href="./report.html">Report</a>
     <a href="./settings.html">Settings</a>
   </nav>
   <main class="wide">
-    <div class="row">
+    <div class="section-header">
       <h1>This pay period</h1>
-      <div class="period-meta">
-        <span id="period-range" class="muted"></span>
-        <strong id="period-total"></strong>
+      <div class="stat-group">
+        <div class="stat"><span class="stat-label">Range</span><span class="stat-value" id="period-range"></span></div>
+        <div class="stat"><span class="stat-label">Total</span><span class="stat-value" id="period-total"></span></div>
       </div>
     </div>
 
     <div id="strip" class="pay-period"></div>
 
-    <div class="panel check-in-mini">
-      <div class="row">
-        <span class="muted">Push back check-in:</span>
-        <div class="mini-buttons">
-          <button data-hours="1">+1h</button>
-          <button data-hours="2">+2h</button>
-          <button data-hours="3">+3h</button>
-          <button data-hours="4">+4h</button>
-          <button id="done-btn">Done for today</button>
+    <div class="checkin-section">
+      <h2>Check-in</h2>
+      <div class="panel check-in-mini">
+        <div class="row">
+          <span class="muted">Push back the next reminder, or close out the day:</span>
+          <div class="mini-buttons">
+            <button data-hours="1">+1h</button>
+            <button data-hours="2">+2h</button>
+            <button data-hours="3">+3h</button>
+            <button data-hours="4">+4h</button>
+            <button id="done-btn">Done for today</button>
+          </div>
         </div>
       </div>
     </div>
@@ -112,7 +115,7 @@
         rangeEl.textContent = formatRange(start, end);
         const { days } = await apiGet({ action: "periodDays", start, end });
 
-        document.getElementById("period-total").textContent = `${roundHours(days.reduce((sum, d) => sum + d.totalHours, 0))}h total`;
+        document.getElementById("period-total").textContent = `${roundHours(days.reduce((sum, d) => sum + d.totalHours, 0))}h`;
 
         const week1 = days.slice(0, 7);
         const week2 = days.slice(7, 14);
