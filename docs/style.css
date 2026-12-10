@@ -362,6 +362,57 @@ tr.total-row td {
 .cal-day.today { font-weight: 700; color: var(--heading); }
 .cal-day.selected { background: var(--accent); color: white; }
 
+/* ===== Combobox (Log page job/task fields) — a type-to-filter dropdown
+   replacing the native <input list> datalist, so suggestions render in
+   our own popover instead of OS-styled autocomplete chrome. ===== */
+
+.combobox { position: relative; }
+
+.combobox-menu {
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  margin-top: 0.3rem;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  box-shadow: 0 10px 24px rgba(22, 33, 58, 0.14);
+  z-index: 25;
+  max-height: 14rem;
+  overflow-y: auto;
+}
+
+.combobox-option {
+  display: block;
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-radius: 0;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.9rem;
+}
+
+.combobox-option .opt-desc {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-top: 0.1rem;
+}
+
+.combobox-option:hover, .combobox-option.active {
+  background: var(--sage-tint);
+  color: var(--heading);
+}
+.combobox-option.active .opt-desc, .combobox-option:hover .opt-desc { color: var(--heading); opacity: 0.75; }
+
+.combobox-empty {
+  padding: 0.6rem 0.7rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
 /* ===== Custom dropdown (replaces native <select> so the popover matches
    the rest of the UI instead of falling back to OS chrome) ===== */
 

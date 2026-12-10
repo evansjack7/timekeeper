@@ -38,15 +38,15 @@
     </div>
 
     <div class="entry-grid">
-      <div>
+      <div class="combobox">
         <label for="job">Job / Grant</label>
-        <input id="job" list="job-options" autocomplete="off" placeholder="Type code or name…" />
-        <datalist id="job-options"></datalist>
+        <input id="job" autocomplete="off" placeholder="Type code or name…" />
+        <div class="combobox-menu" id="job-menu" hidden></div>
       </div>
-      <div>
+      <div class="combobox">
         <label for="task">Task code</label>
-        <input id="task" list="task-options" autocomplete="off" placeholder="Type code or label…" />
-        <datalist id="task-options"></datalist>
+        <input id="task" autocomplete="off" placeholder="Type code or label…" />
+        <div class="combobox-menu" id="task-menu" hidden></div>
       </div>
       <div>
         <label for="hours">Hours</label>
@@ -99,12 +99,12 @@
       errorEl.style.display = "block";
     }
 
-    // Every datalist option starts with the code as its own whitespace-
-    // delimited token (e.g. "132 — CCRPC Gen" or "02 - General TA, plan
-    // reviews…"), so the code can always be pulled back out as the first
-    // token — regardless of what separator or punctuation follows, which
-    // matters now that task options show a free-text description that may
-    // itself contain hyphens.
+    // Every formatted value (formatJob/formatTask below) starts with the
+    // code as its own whitespace-delimited token (e.g. "132 — CCRPC Gen"
+    // or "02 - General TA, plan reviews…"), so the code can always be
+    // pulled back out as the first token — regardless of what separator
+    // or punctuation follows, which matters since task descriptions are
+    // free text that may itself contain hyphens.
     function codeFromInput(value) {
       return value.trim().split(/\s+/)[0] || "";
     }
@@ -112,18 +112,10 @@
     function formatJob(j) { return `${j.code} — ${j.title}`; }
     function formatTask(t) { return `${t.code} - ${t.description || t.label}`; }
 
-    function populateJobOptions() {
-      document.getElementById("job-options").innerHTML = bootstrap.jobs.map((j) => `<option value="${formatJob(j)}"></option>`).join("");
-    }
-
     function currentTaskOptions() {
       const jobCode = codeFromInput(jobInput.value);
       const mapped = new Set(bootstrap.jobTaskCodes.filter((m) => m.jobCode === jobCode).map((m) => m.taskCode));
       return bootstrap.taskCodes.filter((t) => mapped.has(t.code));
-    }
-
-    function populateTaskOptions() {
-      document.getElementById("task-options").innerHTML = currentTaskOptions().map((t) => `<option value="${formatTask(t)}"></option>`).join("");
     }
 
     // Picks the best match for what's typed so far, so Tab/Enter can
@@ -139,6 +131,78 @@
       const byText = list.filter((x) => textOf(x).toLowerCase().includes(t));
       if (byText.length === 1) return byText[0];
       return byCode[0] || byText[0] || null;
+    }
+
+    function filterOptions(list, typed, codeOf, textOf) {
+      const t = typed.trim().toLowerCase();
+      if (!t) return list;
+      return list.filter((x) => codeOf(x).toLowerCase().startsWith(t) || textOf(x).toLowerCase().includes(t));
+    }
+
+    // A custom type-to-filter dropdown for a text input, replacing the
+    // native <input list> datalist so the popover matches the rest of the
+    // UI (and so description text, which can be long, renders on its own
+    // line instead of being squeezed into one native option row).
+    function setupCombobox({ inputEl, menuEl, getOptions, codeOf, textOf, renderOption, formatValue, onSelect, onAdvance }) {
+      let activeIndex = -1;
+      let currentOptions = [];
+
+      function close() { menuEl.hidden = true; activeIndex = -1; }
+
+      function renderMenu() {
+        menuEl.innerHTML = currentOptions.length
+          ? currentOptions
+              .map((opt, i) => `<button type="button" class="combobox-option${i === activeIndex ? " active" : ""}" data-index="${i}">${renderOption(opt)}</button>`)
+              .join("")
+          : '<div class="combobox-empty">No matches</div>';
+        menuEl.querySelectorAll(".combobox-option").forEach((btn) => {
+          btn.addEventListener("mousedown", (e) => {
+            e.preventDefault(); // keep focus in the input rather than blurring on click
+            select(currentOptions[Number(btn.dataset.index)]);
+          });
+        });
+      }
+
+      function open() {
+        currentOptions = filterOptions(getOptions(), inputEl.value, codeOf, textOf);
+        activeIndex = -1;
+        renderMenu();
+        menuEl.hidden = currentOptions.length === 0;
+      }
+
+      function setActive(i) {
+        activeIndex = i;
+        renderMenu();
+        const el = menuEl.querySelector(".combobox-option.active");
+        if (el) el.scrollIntoView({ block: "nearest" });
+      }
+
+      function select(opt) {
+        if (opt) inputEl.value = formatValue(opt);
+        close();
+        if (opt) onSelect(opt);
+        onAdvance();
+      }
+
+      inputEl.addEventListener("input", open);
+      inputEl.addEventListener("focus", open);
+      inputEl.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") {
+          e.preventDefault();
+          menuEl.hidden ? open() : setActive(Math.min(activeIndex + 1, currentOptions.length - 1));
+          return;
+        }
+        if (e.key === "ArrowUp") { e.preventDefault(); setActive(Math.max(activeIndex - 1, 0)); return; }
+        if (e.key === "Escape") { close(); return; }
+        if (e.key === "Enter" || e.key === "Tab") {
+          e.preventDefault();
+          const opt = (activeIndex >= 0 && currentOptions[activeIndex]) || bestMatch(getOptions(), inputEl.value, codeOf, textOf);
+          select(opt);
+        }
+      });
+      document.addEventListener("click", (e) => {
+        if (!inputEl.closest(".combobox").contains(e.target)) close();
+      });
     }
 
     function skeletonEntryRow() {
@@ -288,8 +352,6 @@
     async function init() {
       try {
         bootstrap = await apiGet({ action: "bootstrap" });
-        populateJobOptions();
-        populateTaskOptions(); // job is blank, so this list is empty until one's picked
         const paramDate = new URLSearchParams(location.search).get("date");
         dateInput.value = paramDate || new Date().toISOString().slice(0, 10);
         updateDateLabel();
@@ -299,7 +361,6 @@
       }
     }
 
-    jobInput.addEventListener("change", populateTaskOptions);
     document.getElementById("prev-day-btn").addEventListener("click", () => shiftDate(-1));
     document.getElementById("next-day-btn").addEventListener("click", () => shiftDate(1));
     noteInput.addEventListener("input", () => {
@@ -323,7 +384,6 @@
         hoursInput.value = "";
         noteInput.value = "";
         document.getElementById("note-count").textContent = "0/100";
-        populateTaskOptions();
         jobInput.focus();
         refreshLoggedPanel();
       } catch (err) {
@@ -331,23 +391,35 @@
       }
     }
 
-    jobInput.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" && e.key !== "Tab") return;
-      e.preventDefault();
-      const match = bestMatch(bootstrap.jobs, jobInput.value, (j) => j.code, (j) => j.title);
-      if (match) jobInput.value = formatJob(match);
-      populateTaskOptions();
-      taskInput.focus();
-      taskInput.select();
+    setupCombobox({
+      inputEl: jobInput,
+      menuEl: document.getElementById("job-menu"),
+      getOptions: () => bootstrap.jobs,
+      codeOf: (j) => j.code,
+      textOf: (j) => j.title,
+      renderOption: (j) => `<strong>${j.code}</strong> — ${j.title}`,
+      formatValue: formatJob,
+      onSelect: () => {
+        // A job change can make the already-typed task no longer valid
+        // for it — clear it rather than silently keeping a mismatched pair.
+        const taskCode = codeFromInput(taskInput.value);
+        if (taskCode && !currentTaskOptions().some((t) => t.code === taskCode)) taskInput.value = "";
+      },
+      onAdvance: () => { taskInput.focus(); taskInput.select(); },
     });
-    taskInput.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" && e.key !== "Tab") return;
-      e.preventDefault();
-      const match = bestMatch(currentTaskOptions(), taskInput.value, (t) => t.code, (t) => `${t.label} ${t.description}`);
-      if (match) taskInput.value = formatTask(match);
-      hoursInput.focus();
-      hoursInput.select();
+
+    setupCombobox({
+      inputEl: taskInput,
+      menuEl: document.getElementById("task-menu"),
+      getOptions: currentTaskOptions,
+      codeOf: (t) => t.code,
+      textOf: (t) => `${t.label} ${t.description}`,
+      renderOption: (t) => `<strong>${t.code}</strong> — ${t.label}${t.description ? `<span class="opt-desc">${t.description}</span>` : ""}`,
+      formatValue: formatTask,
+      onSelect: () => {},
+      onAdvance: () => { hoursInput.focus(); hoursInput.select(); },
     });
+
     hoursInput.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); noteInput.focus(); }
     });
