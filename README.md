@@ -87,13 +87,16 @@ the script attaches to.
 
 ## Weekly workflow
 
-1. **Export your spreadsheet.** In Google Sheets: File → Download →
-   Microsoft Excel (.xlsx). Save it somewhere findable, e.g. `~/Downloads/sheet.xlsx`.
+1. **Export your timecard CSV.** In Timekeeper's Report page, switch to
+   "Pay period (14 days)" and click **Export for Paychex (pay period)** —
+   save it somewhere findable, e.g. `~/Downloads/paychex-export.csv`. (No
+   more downloading the Google Sheet as .xlsx — Timekeeper's own export
+   already has the per-day breakdown this script needs.)
 2. **Launch the debug Chrome** (step 2 above), log in, navigate to the
    Period view (step 3 above).
 3. **Dry run first, always:**
    ```
-   python fill_timecard.py --sheet ~/Downloads/sheet.xlsx --week 1 --dry-run
+   python fill_timecard.py --csv ~/Downloads/paychex-export.csv --week 1 --dry-run
    ```
    This prints exactly what it *would* enter for every row — Type, Hours,
    Job Costing, Labor Distribution, Note — without touching the browser.
@@ -101,7 +104,7 @@ the script attaches to.
    going further.
 4. **Run for real:**
    ```
-   python fill_timecard.py --sheet ~/Downloads/sheet.xlsx --week 1
+   python fill_timecard.py --csv ~/Downloads/paychex-export.csv --week 1
    ```
    Watch the browser while it runs, especially the first few times — it's
    your real timecard. It fills every entry, then prints a cross-check of

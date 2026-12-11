@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """
-fill_timecard.py — fills your Paychex Flex timecard from your tracking spreadsheet.
+fill_timecard.py — fills your Paychex Flex timecard from your Timekeeper CSV export.
 
 WHAT THIS DOES
-    Reads your Google Sheet (downloaded locally as .xlsx), matches each day's
-    itemized hours to the current Paychex Flex "Edit Time Card" period by
-    POSITION (1st day of period <-> 1st day-block in the sheet, etc — NOT by
-    calendar date, since they don't always line up), and fills in Type, Hours,
-    Job Costing, Labor Distribution, and Note for every entry.
+    Reads a per-day timecard CSV exported from the Timekeeper app (Report
+    page -> "Export for Paychex"), matches each day's itemized hours to the
+    current Paychex Flex "Edit Time Card" period by POSITION (1st day of
+    period <-> 1st day-block in the CSV, etc — NOT by calendar date, since
+    they don't always line up), and fills in Type, Hours, Job Costing, Labor
+    Distribution, and Note for every entry.
 
     It NEVER clicks Submit. It always stops at a filled-in draft for you to
     review in the browser and submit yourself.
@@ -29,30 +30,47 @@ SAFETY CHECKS
        skipped Monday PTO entry.
 
 USAGE
-    python fill_timecard.py --sheet ~/Downloads/sheet.xlsx --week 1
-    python fill_timecard.py --sheet ~/Downloads/sheet.xlsx --week 2
-    python fill_timecard.py --sheet ~/Downloads/sheet.xlsx --week both
+    python fill_timecard.py --csv ~/Downloads/paychex-export.csv --week 1
+    python fill_timecard.py --csv ~/Downloads/paychex-export.csv --week 2
+    python fill_timecard.py --csv ~/Downloads/paychex-export.csv --week both
     python fill_timecard.py --dump-lists     # one-time: print every Job Costing
                                               # and Labor Distribution option
                                               # Paychex has, to help you fill in
                                               # JOB_COSTING_MAP / LABOR_DIST_MAP below.
-    python fill_timecard.py --sheet ... --week 1 --dry-run   # plan only, no clicks
+    python fill_timecard.py --csv ... --week 1 --dry-run   # plan only, no clicks
 
 REQUIREMENTS
-    pip install playwright openpyxl
+    pip install playwright
     (No `playwright install` needed — we attach to your real Chrome, we don't
     launch Playwright's bundled browser.)
+
+CSV FORMAT (from Timekeeper's Report page -> "Export for Paychex")
+    A leading "# ... pay period YYYY-MM-DD to YYYY-MM-DD" comment line gives
+    the 14-day period's bounds (so Week 1 / Week 2 can be split without
+    needing a row for every day — a day with nothing logged just has no
+    rows). Then a header row, then one row per (date, job, task):
+
+        date,job_category,task_code,hours,note
+        2026-11-30,"132 CCRPC General","02 Technical Assistance",4.00,"..."
+
+    job_category/task_code are "{code} {title}" text, matching the
+    JOB_COSTING_MAP / LABOR_DIST_MAP keys below exactly — Timekeeper doesn't
+    track whole-day-total entries like PTO (no itemized job/task), so it
+    never emits one; add one by hand if needed (same date, blank
+    job_category and task_code, hours = the day's total) and it's treated as
+    a single PTO row, same as the old xlsx workflow's un-itemized days.
 
 See README.md for one-time setup (launching Chrome with remote debugging on).
 """
 
 import argparse
+import csv
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import date, timedelta
 from typing import Optional
 
-import openpyxl
 from playwright.sync_api import sync_playwright, Page, TimeoutError as PWTimeout
 
 CDP_URL = "http://localhost:9222"
@@ -125,17 +143,6 @@ PTO_ORG_TEXT = "Unassigned"
 
 DAY_ORDER = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 
-# Column letters for each day-block in the "Input" tab: (JobCategory, TaskCode, ComboLabel, Note, Hours)
-DAY_COLUMNS = {
-    "Sunday":    ("C", "D", "E", "F", "G"),
-    "Monday":    ("H", "I", "J", "K", "L"),
-    "Tuesday":   ("M", "N", "O", "P", "Q"),
-    "Wednesday": ("R", "S", "T", "U", "V"),
-    "Thursday":  ("W", "X", "Y", "Z", "AA"),
-    "Friday":    ("AB", "AC", "AD", "AE", "AF"),
-    "Saturday":  ("AG", "AH", "AI", "AJ", "AK"),
-}
-
 
 @dataclass
 class Entry:
@@ -161,59 +168,77 @@ class DayBlock:
 
 
 # ---------------------------------------------------------------------------
-# Spreadsheet parsing
+# CSV parsing (Timekeeper's Report page -> "Export for Paychex")
 # ---------------------------------------------------------------------------
 
-def find_week_header_rows(ws) -> dict:
-    """Locate the header row for each week's block by scanning the Sunday
-    column (C) for rows where col F == 'Sunday'. Returns {1: row, 2: row}."""
-    header_rows = []
-    for row in range(1, ws.max_row + 1):
-        if ws[f"F{row}"].value == "Sunday":
-            header_rows.append(row)
-    if len(header_rows) < 2:
+PERIOD_COMMENT_RE = re.compile(r"(\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})")
+
+
+def find_period_start(csv_path: str, rows: list) -> date:
+    """The exported CSV's first line is a '# ... pay period START to END'
+    comment giving the 14-day period's bounds. Fall back to the earliest
+    date among the data rows (which must then itself be a Sunday) if the
+    comment line is missing — e.g. because the file was hand-edited."""
+    with open(csv_path, newline="") as f:
+        first_line = f.readline()
+    m = PERIOD_COMMENT_RE.search(first_line)
+    if m:
+        return date.fromisoformat(m.group(1))
+    if not rows:
+        raise RuntimeError(f"{csv_path} has no '# ... pay period' comment line and no data rows to infer one from.")
+    earliest = min(date.fromisoformat(r["date"]) for r in rows)
+    if earliest.weekday() != 6:  # Python: Monday=0..Sunday=6
         raise RuntimeError(
-            f"Expected to find 2 week headers (Sunday label in column F) in the "
-            f"Input tab, found {len(header_rows)} at rows {header_rows}. The "
-            f"sheet layout may have changed — check DAY_COLUMNS / this function."
+            f"No '# ... pay period' comment line found, and the earliest date in the "
+            f"CSV ({earliest.isoformat()}) isn't a Sunday, so the period start can't be "
+            f"inferred. Re-export from Timekeeper's Report page, or add the comment line "
+            f"back by hand: '# ... pay period {earliest.isoformat()} to ...'"
         )
-    return {1: header_rows[0], 2: header_rows[1]}
+    return earliest
 
 
-def parse_week(ws, week_num: int, header_row: int, next_header_row: Optional[int]) -> list:
-    """Parse one week's 7 day-blocks starting at header_row."""
-    max_scan_row = (next_header_row - 1) if next_header_row else (header_row + 20)
-    blocks = []
-    for day_name in DAY_ORDER:
-        c1, c2, c3, c4, c5 = DAY_COLUMNS[day_name]
-        header_total = ws[f"{c5}{header_row}"].value or 0
-        block = DayBlock(week=week_num, day_name=day_name, header_total=float(header_total))
-        for row in range(header_row + 1, max_scan_row + 1):
-            job = ws[f"{c1}{row}"].value
-            task = ws[f"{c2}{row}"].value
-            note = ws[f"{c4}{row}"].value
-            hours = ws[f"{c5}{row}"].value
-            if hours is None:
-                continue
-            if job is None and task is None and note is None:
-                # A row with only a raw hour total and no job/task/note is not
-                # a real itemized entry — it's the "no code, no note" case your
-                # standing rule covers (assume PTO for the day via header_total,
-                # see DayBlock.is_unlabeled_total_only). Skip it here so it
-                # doesn't get counted as a coded Work entry.
-                continue
-            block.entries.append(Entry(job_category=job, task_code=task, note=note, hours=float(hours)))
-        blocks.append(block)
-    return blocks
+def parse_csv(csv_path: str) -> dict:
+    with open(csv_path, newline="") as f:
+        lines = [line for line in f if not line.startswith("#")]
+    rows = list(csv.DictReader(lines))
 
+    period_start = find_period_start(csv_path, rows)
+    dates = [period_start + timedelta(days=i) for i in range(14)]
 
-def parse_spreadsheet(xlsx_path: str) -> dict:
-    wb = openpyxl.load_workbook(xlsx_path, data_only=True)
-    ws = wb["Input"]
-    headers = find_week_header_rows(ws)
-    week1 = parse_week(ws, 1, headers[1], headers[2])
-    week2 = parse_week(ws, 2, headers[2], None)
-    return {1: week1, 2: week2}
+    by_date: dict = {d: [] for d in dates}
+    for r in rows:
+        d = date.fromisoformat(r["date"])
+        if d not in by_date:
+            raise RuntimeError(
+                f"CSV row for {d.isoformat()} falls outside the 14-day period starting "
+                f"{period_start.isoformat()} (ending {dates[-1].isoformat()}) inferred from "
+                f"the file's comment line/earliest date. Check the export covers the right period."
+            )
+        job = r["job_category"].strip() or None
+        task = r["task_code"].strip() or None
+        note = r["note"].strip() or None
+        hours = float(r["hours"])
+        if job is None and task is None:
+            # A row with no job/task (just a date + hours, e.g. a hand-added
+            # PTO line) isn't an itemized entry — it signals the whole day's
+            # total instead (see DayBlock.is_unlabeled_total_only).
+            by_date[d].append(Entry(job_category=None, task_code=None, note=note, hours=hours))
+        else:
+            by_date[d].append(Entry(job_category=job, task_code=task, note=note, hours=hours))
+
+    weeks = {1: [], 2: []}
+    for i, d in enumerate(dates):
+        week_num = 1 if i < 7 else 2
+        day_name = DAY_ORDER[(d.weekday() + 1) % 7]  # date.weekday(): Mon=0..Sun=6; DAY_ORDER starts Sunday
+        day_entries = by_date[d]
+        unlabeled = [e for e in day_entries if e.job_category is None and e.task_code is None]
+        itemized = [e for e in day_entries if not (e.job_category is None and e.task_code is None)]
+        header_total = unlabeled[0].hours if unlabeled else sum(e.hours for e in itemized)
+        block = DayBlock(week=week_num, day_name=day_name, header_total=round(header_total, 2))
+        block.entries = itemized
+        weeks[week_num].append(block)
+
+    return weeks
 
 
 def preflight_check(weeks: dict) -> bool:
@@ -501,7 +526,7 @@ def posthoc_crosscheck(page: Page, weeks: dict, which: str):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--sheet", help="Path to the downloaded .xlsx of your tracking spreadsheet")
+    ap.add_argument("--csv", help="Path to the per-day CSV exported from Timekeeper's Report page")
     ap.add_argument("--week", choices=["1", "2", "both"], help="Which week(s) of the period to fill")
     ap.add_argument("--dry-run", action="store_true", help="Print the fill plan, click nothing")
     ap.add_argument("--dump-lists", action="store_true",
@@ -514,10 +539,10 @@ def main():
             dump_option_lists(page)
         return
 
-    if not args.sheet or not args.week:
-        ap.error("--sheet and --week are required unless using --dump-lists")
+    if not args.csv or not args.week:
+        ap.error("--csv and --week are required unless using --dump-lists")
 
-    weeks = parse_spreadsheet(args.sheet)
+    weeks = parse_csv(args.csv)
     if not preflight_check(weeks):
         print("Pre-flight check failed — fix the spreadsheet (or this script's parsing) before continuing.")
         sys.exit(1)

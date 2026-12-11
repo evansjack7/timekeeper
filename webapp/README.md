@@ -40,10 +40,11 @@ scope for v1" below).
 - **No SMS/Twilio.** Push notifications (PWA) are the notification channel.
 - **No live Paychex API integration.** `/report` produces a clean
   weekly/biweekly rollup + CSV; getting that into Paychex is still a manual
-  step (or, later, could replace the Google Sheet that `fill_timecard.py`
-  currently reads from &mdash; that would need `fill_timecard.py` updated to
-  read this app's CSV/API instead of an .xlsx export, since this app
-  doesn't currently break hours out by day the way that script expects).
+  step. (The actively-used sibling app, `../docs/` + `../apps-script/`, has
+  since grown a per-day CSV export and `fill_timecard.py` was updated to
+  read it directly &mdash; this Next.js app's own `/report` CSV still only
+  does the aggregated rollup described above, since this tool isn't the one
+  in day-to-day use.)
 
 ## One-time setup
 

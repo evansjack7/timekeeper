@@ -43,7 +43,10 @@
       <p id="empty" class="muted" style="display:none;">No entries in this period.</p>
     </div>
 
-    <a id="csv-link" class="btn" href="#" target="_blank">Export CSV</a>
+    <div class="row">
+      <a id="csv-link" class="btn" href="#" target="_blank">Export CSV</a>
+      <a id="paychex-csv-link" class="btn" href="#" target="_blank">Export for Paychex (pay period)</a>
+    </div>
     <p id="error" class="error" style="display:none;"></p>
   </main>
 
@@ -60,6 +63,7 @@
     const emptyEl = document.getElementById("empty");
     const errorEl = document.getElementById("error");
     const csvLink = document.getElementById("csv-link");
+    const paychexCsvLink = document.getElementById("paychex-csv-link");
 
     function showError(msg) {
       errorEl.textContent = msg;
@@ -84,6 +88,16 @@
         url.searchParams.set("end", end);
         url.searchParams.set("format", "csv");
         csvLink.href = url.toString();
+
+        // Always the pay period containing this range's start, regardless of
+        // the on-screen week/pay toggle — fill_timecard.py expects exactly
+        // two 7-day weeks, not an arbitrary week-sized slice.
+        const payPeriod = periodType === "pay" ? { start, end } : await apiGet({ action: "period", type: "pay", date: start, delta: 0 });
+        const paychexUrl = new URL(APPS_SCRIPT_URL);
+        paychexUrl.searchParams.set("action", "paychexCsv");
+        paychexUrl.searchParams.set("start", payPeriod.start);
+        paychexUrl.searchParams.set("end", payPeriod.end);
+        paychexCsvLink.href = paychexUrl.toString();
 
         const { rows } = await apiGet({ action: "report", start, end });
         if (rows.length === 0) {

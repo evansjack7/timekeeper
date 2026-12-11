@@ -141,6 +141,9 @@ function doGet(e) {
     if (action === "periodDays") {
       return json_({ days: periodBreakdown_(e.parameter.start, e.parameter.end) });
     }
+    if (action === "paychexCsv") {
+      return paychexCsv_(e.parameter.start, e.parameter.end);
+    }
     return json_({ error: "Unknown action: " + action });
   } catch (err) {
     return json_({ error: String(err) });
@@ -174,6 +177,33 @@ function csv_(rows) {
     return [esc(r.jobTitle), esc(r.jobCode), esc(r.taskCode), esc(r.taskLabel), r.combinedHours, esc(r.combinedNotes)].join(",");
   });
   return ContentService.createTextOutput([header].concat(lines).join("\n")).setMimeType(ContentService.MimeType.CSV);
+}
+
+// Per-day, per-job/task CSV for a date range (meant to be a pay period),
+// in the long/tidy shape ../fill_timecard.py's CSV parser expects: one row
+// per (date, job, task) with job/task spelled out as "{code} {title}" —
+// exactly the text JOB_COSTING_MAP/LABOR_DIST_MAP are keyed on in that
+// script, so no re-keying is needed on that end. A leading "# ..." comment
+// line carries the period's start/end so fill_timecard.py can split the 14
+// days into Week 1 / Week 2 without having to see every date (a day with
+// no entries just has no rows here). Days with no entries are omitted
+// entirely — this app has no concept of an un-itemized "whole day" total
+// (e.g. PTO), so that case from the original xlsx-based workflow isn't
+// produced here; fill_timecard.py's parser still supports a hand-added
+// blank-job/task row for that if Jack edits the CSV before running it.
+function paychexCsv_(startStr, endStr) {
+  var days = periodBreakdown_(startStr, endStr);
+  var esc = function (s) { return '"' + String(s).replace(/"/g, '""') + '"'; };
+  var lines = ["# Timekeeper export for Paychex timecard fill -- pay period " + startStr + " to " + endStr];
+  lines.push("date,job_category,task_code,hours,note");
+  days.forEach(function (day) {
+    day.lines.forEach(function (l) {
+      var jobCategory = l.jobCode + " " + l.jobTitle;
+      var taskCode = l.taskCode + " " + l.taskLabel;
+      lines.push([day.date, esc(jobCategory), esc(taskCode), l.hours, esc(l.note || "")].join(","));
+    });
+  });
+  return ContentService.createTextOutput(lines.join("\n")).setMimeType(ContentService.MimeType.CSV);
 }
 
 // ===== Jobs / task codes / mapping =====
